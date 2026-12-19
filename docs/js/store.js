@@ -1,9 +1,12 @@
 // store.js: the DEMO record, kept in this browser only (localStorage). A real hotel's record lives in its own
 // database rows, scoped to that hotel; that path is not wired into this preview.
+// The demo is rebuilt on every visit until the manager changes something; then it is kept (up to 12 hours) and
+// its clock carries on from the demo moment (js/clock.js).
+import { realNow, startedAt } from './clock.js';
 import { makeDemoHotel } from '../core/demo.js';
 
-const KEY = 'turndown-demo-v2';
-const MAX_AGE_H = 12; // the demo conversation is "today", so it is rebuilt when it gets old
+const KEY = 'turndown-demo-v3';
+const MAX_AGE_H = 12;
 let S = null;
 const subs = new Set();
 
@@ -12,13 +15,18 @@ export function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) S = JSON.parse(raw);
   } catch { S = null; }
-  if (!S || S.version !== 2 || Date.now() - new Date(S.builtAt).getTime() > MAX_AGE_H * 3600e3) S = fresh();
+  if (!S || S.version !== 3 || !S.touched || !S.realBuiltAt || realNow() - S.realBuiltAt > MAX_AGE_H * 3600e3) S = fresh();
+  else startedAt(S.realBuiltAt);
   return S;
 }
 function fresh() {
+  const real = realNow();
+  startedAt(real);
   const s = makeDemoHotel(new Date());
-  s.version = 2;
+  s.version = 3;
+  s.realBuiltAt = real;
   s.builtAt = new Date().toISOString();
+  s.touched = false;
   s.handovers = [];
   return persist(s);
 }
@@ -27,7 +35,9 @@ function persist(s) {
   return s;
 }
 export const get = () => S;
-export function save() {
+// quiet: a save by the scheduled checks, not by the manager (the demo still starts fresh next visit).
+export function save({ quiet = false } = {}) {
+  if (!quiet) S.touched = true;
   persist(S);
   for (const fn of subs) fn(S);
 }

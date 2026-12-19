@@ -34,9 +34,9 @@ function connState(c) {
 const PAGES = {
   hotel: () => {
     const s = S();
-    const floors = [...new Set(s.rooms.map((r) => r.floor))];
+    const floors = [...new Set(s.rooms.map((r) => r.floor).filter((x) => x != null))].sort((a, b) => b - a);
     return `<div class="card"><label>Hotel name<input type="text" id="set-name" value="${esc(s.name)}"></label><button class="btn small" data-sact="save-name" style="margin-top:10px">Save</button></div>
-      <h2>Rooms</h2><div class="card"><p style="margin:0">${s.rooms.length} rooms on ${floors.length} floors (${floors.map((f) => `floor ${f}: ${s.rooms.filter((r) => r.floor === f).map((r) => r.number)[0]}–${s.rooms.filter((r) => r.floor === f).slice(-1)[0].number}`).join(', ')}).</p><p class="muted small" style="margin:8px 0 0">In a real hotel you add rooms once when you sign up. Room numbers are how Nudge knows where a job is.</p></div>
+      <h2>Rooms</h2><div class="card"><p style="margin:0">${s.rooms.length} rooms. ${floors.map((f) => `Floor ${f}: ${s.rooms.filter((r) => r.floor === f).map((r) => r.number).join(', ')}`).join('. ')}${s.rooms.some((r) => r.floor == null) ? `. Not on the floor view: ${s.rooms.filter((r) => r.floor == null).map((r) => r.number).join(', ')}` : ''}.</p>${s.rooms[0]?.code ? `<p class="small" style="margin:8px 0 0">Room list codes: ${esc(s.rooms[0].code)} to ${esc(s.rooms[s.rooms.length - 1].code)}, in list order (room 12 is ${esc((s.rooms.find((r) => r.number === '12') || s.rooms[0]).code)}). The board and the staff chat use the room number.</p>` : ''}<p class="muted small" style="margin:8px 0 0">In a real hotel you add rooms once when you sign up. Room numbers are how Nudge knows where a job is.</p></div>
       <h2>Common areas</h2><div class="card"><ul class="plain">${s.areas.map((a) => `<li><b>${esc(a.label)}</b> <small class="muted">recognised as: ${esc(a.words.slice(0, 6).join(', '))}${a.words.length > 6 ? '…' : ''}</small></li>`).join('')}</ul>
         <div class="row" style="margin-top:10px"><label class="grow">New area<input type="text" id="set-area" placeholder="e.g. Car park"></label><button class="btn small" data-sact="add-area">Add</button></div></div>
       <h2>Property system (PMS)</h2><div class="card"><p style="margin:0"><b>Not connected.</b> Cloudbeds and Mews connections are written as skeletons and tested only against fakes. Room status here comes from what the team says in the chat.</p></div>`;
@@ -154,7 +154,7 @@ const PAGES = {
     const plan = n <= 30 ? ['Inn', 79] : n <= 60 ? ['Hotel', 99] : ['House', 129];
     return `<div class="card"><h3>${plan[0]} plan: $${plan[1]} a month</h3><p>For ${n} rooms. Flat price per property, every staff member included, month to month.</p><p class="note info" style="margin:0">Billing is not built. Nothing is charged and no card is asked for in this preview.</p><a class="btn small ghost" href="index.html#pricing" style="margin-top:10px">See pricing</a></div>`;
   },
-  support: () => `<div class="card"><p>Turndown is in preview. There is no support address yet (no domain has been chosen), so this page does not offer a form that would go nowhere.</p><ul class="plain"><li><a href="index.html">How Turndown works</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li><li><a href="terms.html">Terms (draft)</a></li><li><a href="install.html">Bridge install steps</a></li></ul></div>`,
+  support: () => `<div class="card"><p>Turndown is in preview. ${S().demo ? 'In the demo hotel the support line reads support@turndown.demo, a made-up address: nothing written there is read yet, because no domain has been chosen.' : 'There is no support address yet (no domain has been chosen).'}</p><ul class="plain"><li><a href="index.html">How Turndown works</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li><li><a href="terms.html">Terms (draft)</a></li><li><a href="install.html">Bridge install steps</a></li></ul></div>`,
   account: () => {
     const u = signedInUser();
     return `<div class="card">${u ? `<p>Signed in as <b>${esc(u.name)}</b> (${esc(u.email || '')}). Your own hotel is not set up yet, so you are looking at the demo hotel.</p><button class="btn small ghost" data-sact="signout">Sign out</button>` : `<p>You are looking at the demo hotel without signing in.</p><a class="btn small" href="signin.html">Continue with Google</a>`}</div>
@@ -297,15 +297,15 @@ export function viewSettings() {
   const st = chatStatus(s);
   const c = s.connections[0] || {};
   const p = s.policy;
-  const floors = [...new Set(s.rooms.map((r) => r.floor))];
-  const nums = s.rooms.map((r) => r.number);
+  // Room list: the code each room has on the hotel's list (R101 to R124 in the demo), else its number.
+  const codes = s.rooms.map((r) => r.code || r.number);
   const cards = [
-    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel info, contact details and rooms.', [['Hotel', `${esc(s.name)}${s.demo ? ' (demo)' : ''}`], ['Rooms', `${s.rooms.length} rooms, ${esc(nums[0])} to ${esc(nums[nums.length - 1])}`], ['Floors and areas', `${floors.length} floors · ${s.areas.length} common areas`]]),
-    card('staff', 'users', 'Staff & assignments', 'Add staff, roles, and room or area assignments.', [['Staff', `${s.staff.length} staff`], ['Roles', `${n('management')} manager · ${n('housekeeping')} housekeeping · ${n('maintenance')} maintenance · ${n('front_desk')} front desk`]]),
-    card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${st.tone === 'ok' ? 'sage' : st.tone === 'warn' ? 'peach' : 'bad'}" data-conn-status>${esc(st.label)}</span>`], ['Last received', esc(lastReceived(s))], ['Bridge', s.demo ? 'Example only (demo)' : esc(c.label || 'Not paired')]]),
+    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel info, contact details and rooms.', [['Hotel', esc(s.name)], ['Rooms', `${s.rooms.length} rooms ${esc(codes[0])} to ${esc(codes[codes.length - 1])}`]]),
+    card('staff', 'users', 'Staff & assignments', 'Add staff, roles, and room or area assignments.', [['Staff', `${s.staff.length} staff`], ['Roles', `${n('management')} manager, ${n('housekeeping')} housekeeping, ${n('maintenance')} maintenance, ${n('front_desk')} front desk`]]),
+    card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${st.tone === 'ok' ? 'sage' : st.tone === 'warn' ? 'peach' : 'bad'}" data-conn-status>${esc(st.label)}</span>`], ['Last received', esc(lastReceived(s))]]),
     card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ['Pause', onOff(c.status === 'paused')]]),
     card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} people`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
-    card('billing', 'card', 'Billing & help', 'Plan, usage, invoices and support.', [['Plan', s.demo ? 'Demo plan' : 'Not chosen'], ['Next bill date', 'None: billing is not built'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', 'No address yet']], 'Manage'),
+    card('billing', 'card', 'Billing & help', 'Plan, usage, invoices and support.', [['Plan', s.demo ? 'Demo plan' : 'Not chosen'], ['Next bill date', s.demo ? '1 Feb 2025 (demo)' : 'None: billing is not built'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : 'Not set up yet']], 'Manage'),
   ];
   const report = new URL('report.html', location.href).href;
   const mail = `mailto:?subject=${encodeURIComponent(`Join the ${s.name} staff chat`)}&body=${encodeURIComponent(`Hello,\n\nPlease join our staff chat for job updates, photos and new issues.\n\nIf WhatsApp is not working, you can report a problem here without logging in:\n${report}\n`)}`;
@@ -319,15 +319,13 @@ export function viewSettings() {
           <div class="row"><button class="btn small" type="button" data-sact="copy-invite">${icon('link')} Copy invite link</button><a class="btn small ghost" href="${esc(mail)}">${icon('mail')} Email invite</a></div></div>
         <div class="sec"><h3>Hotel QR (fallback)</h3><div class="qrbox"><span class="qr"><img src="img/qr-report.svg" alt="QR code to the staff report page"></span><div><p class="small" style="margin:0 0 8px">Staff scan it to report a problem without WhatsApp. No app, no login.</p><a class="btn small ghost" href="img/qr-report.svg" download="turndown-hotel-qr.svg">${icon('download')} Download QR</a></div></div></div>
         <div class="sec health"><h3>Connection health</h3>
-          <div><span>Status</span><span class="row tight"><i class="dot ${st.tone === 'ok' ? '' : st.tone === 'warn' ? 'warn' : 'bad'}"></i><b>${esc(st.label)}</b>${s.demo ? '<span class="pill demo">Demo</span>' : ''}</span></div>
+          <div><span>Status</span><span class="row tight"><i class="dot ${st.tone === 'ok' ? '' : st.tone === 'warn' ? 'warn' : 'bad'}"></i><b>${esc(s.demo ? st.label.replace(/ \(demo\)$/, '') : st.label)}</b>${s.demo ? '<span class="pill demo">Demo</span>' : ''}</span></div>
           <div><span>Last received</span><span>${esc(lastReceived(s))}</span></div>
           <div><span>Incoming source</span><span>Staff chat (authorised WhatsApp)</span></div>
-          ${s.demo ? '<p class="muted small" style="margin:6px 0 0">Demo: no WhatsApp is connected. A real hotel sees this from its Bridge heartbeat only.</p>' : ''}</div>
+</div>
         <div class="sec"><h3>Backup options</h3>
           <div class="copyrow"><span class="small" style="font-weight:600">Email</span><code>${esc(s.chatEmail || 'not set')}</code><button class="btn small ghost" data-sact="copy-email">${icon('copy')} Copy</button></div>
-          <p class="muted small" style="margin:4px 0 10px">Demo address: an email-in address is not built yet.</p>
-          <div class="copyrow"><span class="small" style="font-weight:600">Hotel QR</span><code>report.html</code><a class="btn small ghost" href="img/qr-report.svg" download="turndown-hotel-qr.svg">${icon('download')} Download</a></div>
-          <p class="small" style="margin:8px 0 0"><a href="sticker.html">Printable sticker</a> · <a href="report.html">Open the report page</a></p></div>
+          <div class="copyrow"><span class="small" style="font-weight:600">Hotel QR</span><code>report.html</code><a class="btn small ghost" href="img/qr-report.svg" download="turndown-hotel-qr.svg">${icon('download')} Download</a></div></div>
       </aside>
     </div>`;
 }

@@ -390,7 +390,7 @@ body:not(.app) main > section { padding: 64px 0; }
 .hero-visual .illus svg { width: 100%; height: 100%; display: block; }
 .hero-visual .photo-layer { position: absolute; inset: 0; background-size: cover; background-position: center; display: none; }
 .hero-visual.has-photo .photo-layer { display: block; }
-.hero-visual.has-photo .illus { display: none; }
+
 .hero-visual .ai-note { position: absolute; left: 12px; bottom: 10px; font-size: 11px; color: rgba(255,255,255,.85); background: rgba(0,0,0,.25); padding: 2px 8px; border-radius: 999px; }
 .mock-phone { position: absolute; right: 7%; top: 9%; width: 41%; background: #1b1d1a; border-radius: 30px; padding: 9px; box-shadow: 0 18px 40px rgba(0,0,0,.3); }
 .mock-phone .scr { background: #efe7da; border-radius: 22px; overflow: hidden; font-size: 11.5px; }
@@ -564,3 +564,54 @@ table.jobs th { white-space: nowrap; }
 .photo-big figcaption .i { width: 14px; height: 14px; }
 .drawer-body > h2 { margin-top: 22px; }
 table.simple td:first-child { white-space: nowrap; }
+
+/* ---- design-brief fidelity pass (hd-site-9): AI-made demo photos, pickers, handover check card */
+.hero-visual .hero-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.hero-visual:not(.has-photo) .ai-note { display: none; }
+.dphoto { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ph-warm { display: block; background: linear-gradient(135deg, #f3e6d1, #e3cfb0); }
+.thumb .dphoto { width: 100%; height: 100%; }
+.photo-big .dphoto { height: 170px; }
+.bub .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ho-controls .picker { position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; height: 44px; font-weight: 650; color: var(--ink); cursor: pointer; }
+.ho-controls .picker .i { width: 18px; height: 18px; color: var(--forest); }
+.ho-controls .picker input[type="date"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; margin: 0; }
+.ho-controls .picker select { border: 0; background-color: transparent; font-weight: 650; padding-left: 0; height: 42px; margin: 0; box-shadow: none; }
+.check-card { display: flex; gap: 12px; align-items: center; background: var(--terra-soft); border: 1px solid #efc9b6; border-radius: 12px; padding: 10px 12px; margin-top: 4px; }
+.check-card .ic { color: var(--terra); flex: none; display: grid; place-items: center; }
+.check-card > div { flex: 1; min-width: 0; }
+.check-card small { display: block; color: var(--ink-2, var(--ink)); margin-top: 2px; }
+.report-card { padding: 8px 0; }
+.nudge-made { color: var(--sage-ink); font-weight: 650; }
+.nudge-made .i { width: 14px; height: 14px; vertical-align: -2px; }
+.nudge-strip .strip-link { font: inherit; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 3px; padding: 0; background: none; border: 0; cursor: pointer; }
+.tp .spread h2 { margin: 0; font-size: 1.25rem; }
+@media (max-width: 600px) { .ho-controls { width: 100%; } .ho-controls .picker { flex: 1 1 100%; } .ho-controls .picker select { width: 100%; } }
+.hero-visual .ai-note { top: 12px; bottom: auto; }
+
+/* ---- second fidelity pass (hd-site-10): demo note in the footer, six rooms per floor, stronger tile colours */
+.app-foot { border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.app-foot .bar { display: flex; gap: 10px 18px; align-items: center; justify-content: space-between; flex-wrap: wrap; max-width: 1440px; margin: 0 auto; padding: 14px 24px 22px; }
+.app-foot .links { display: inline-flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.app-foot a { color: var(--ink-2); }
+.app-foot button { background: none; border: 1px solid var(--line); color: var(--ink-2); border-radius: 8px; padding: 3px 10px; font: 600 12.5px var(--font); cursor: pointer; }
+.tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.tile.ready { background: #e4edd8; border-color: #bfd2ab; }
+.tile.cleaning { background: #fbe3cf; border-color: #efc39f; }
+.tile.attention { background: #efc2ab; border-color: #d98f6c; }
+.tile.attention small, .tile.attention b { color: #8f3f22; }
+.side .pill .i { width: 13px; height: 13px; vertical-align: -2px; }
+@media (max-width: 760px) {
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .app-foot .bar { padding: 12px 14px 18px; }
+}
+@media print { .app-foot { display: none; } }
+#room-side .photo-big .dphoto { height: 132px; }
+#room-side h3 { margin: 14px 0 6px; }
+#room-side .tasklist li { padding: 6px 0; }
+#room-side .insight { margin: 10px 0; padding: 10px 12px; }
+#room-side .btn.big { margin-top: 10px !important; }
+.rooms-grid > .side { padding: 18px 20px; }
+#room-side .photo-big .dphoto { height: 110px; }
+#room-side h3 { margin: 12px 0 4px; }
+#room-side .photo-big figcaption { padding: 6px 10px; }

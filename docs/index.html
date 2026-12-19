@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#2c4733">
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="icon.svg">
+<script src="js/img-fallback.js"></script>
 </head>
 <body>
 <header class="top">
@@ -30,21 +31,20 @@
           <p class="lede">Managers assign work. Staff reply in the chat they already use. Nudge keeps every hotel job on track.</p>
           <div class="ctas">
             <a class="btn big" href="signin.html?f=start">Get started</a>
-            <a class="btn big outline" href="app.html#board"><span class="play">PLAY</span> See it in action</a>
+            <a class="btn big outline" href="app.html#board"><span class="play" aria-hidden="true"></span> See it in action</a>
           </div>
-          <p class="muted small" style="margin-top:14px">See it in action opens a made-up demo hotel. No sign-in, nothing is sent.</p>
         </div>
-        <!-- Hero picture. Drop an AI-made photo at site/img/hero.jpg and it replaces the drawing (landing.js checks for it).
-             The phone chat and the floating board card stay on top either way. -->
-        <div class="hero-visual" id="hero-visual" data-photo="img/hero.jpg">
+        <!-- Hero picture: the AI-made photo at img/hero.jpg (shipped; img/hero.png is tried next). If neither is there, the drawn scene
+             behind it shows instead. The phone chat and the floating board card stay on top either way. -->
+        <div class="hero-visual has-photo" id="hero-visual">
           <div class="illus" id="hero-illus"></div>
-          <div class="photo-layer" role="img" aria-label="AI-made illustration photo, not a real customer"></div>
+          <img class="hero-photo" src="img/hero.jpg" data-final="hero" alt="A smiling hotel maintenance worker in a warm lobby, holding a phone (AI-made image, not a real person or customer)" onerror="tdImg(this)">
           <div class="mock-phone" aria-label="Example staff chat">
             <div class="scr">
               <div class="hd"><span class="avatar" style="background:#c45f3a;width:22px;height:22px;font-size:9px">RS</span><span>Riverside staff<small>Authorised chat</small></span></div>
               <div class="msgs">
                 <div class="bub me"><b>Manager</b>Marco, please fix the AC in room 12.</div>
-                <div class="bub"><b>Marco</b><div class="pic" id="hero-pic"></div>Fixed. Cooling again.</div>
+                <div class="bub"><b>Marco</b><div class="pic"><img src="img/room12-ac.jpg" alt="Demo photo: the room 12 air conditioner (AI-made)" onerror="tdImg(this)"></div>Fixed. Cooling again.</div>
               </div>
             </div>
           </div>
@@ -53,7 +53,6 @@
             <div class="fr"><span><b>Room 12</b><small class="muted">AC repair</small></span><span class="pill sage">Done</span></div>
             <div class="by"><span class="nudge-mark" style="width:18px;height:18px;border-radius:6px" id="hero-nudge"></span>Updated by Nudge</div>
           </div>
-          <span class="ai-note" id="hero-note">Illustration</span>
         </div>
       </div>
       <div class="strip3" id="strip3"></div>
@@ -70,7 +69,7 @@
           <div class="hd"><span class="avatar" style="background:#2c4733;width:24px;height:24px;font-size:9px">RS</span>Authorised team chat</div>
           <div class="msgs">
             <div class="bub me"><b>Manager</b>Please fix the loose towel rail in room 14.<span class="tag">Approved &amp; assigned · Ticket #1042</span></div>
-            <div class="bub"><b>Marco</b><div class="pic" id="pic-1042"></div>Tightened. All done.</div>
+            <div class="bub"><b>Marco</b><div class="pic"><img src="img/room14-towel-rail.jpg" alt="Demo photo: the tightened towel rail in room 14 (AI-made)" onerror="tdImg(this)"></div>Tightened. All done.</div>
           </div>
         </div>
         <div class="arrow" id="arrow-1"></div>
@@ -94,7 +93,7 @@
       </div>
       <div class="also">
         <b class="lead">Team members can also report new issues.</b>
-        <div class="bub"><b>Marco</b>Leaking tap room 9.</div>
+        <div class="bub"><b>Marco</b><div class="pic"><img src="img/tap-leak.jpg" alt="Demo photo: the leaking tap in room 9 (AI-made)" onerror="tdImg(this)"></div>Leaking tap room 9.</div>
         <span class="res" id="also-res"></span>
       </div>
     </div>
@@ -202,7 +201,7 @@
 <footer class="site">
   <div class="wrap">
     <p><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="app.html">Demo</a><a href="install.html">Bridge</a></p>
-    <p>© 2026 Turndown. Built for independent hotels. Pictures on this page are drawn or AI-made, never real customers.</p>
+    <p>© 2026 Turndown. Built for independent hotels. People and rooms in the pictures on this page are AI-made, never real customers. See it in action opens a made-up demo hotel: no sign-in, nothing is sent.</p>
   </div>
 </footer>
 <script type="module" src="js/landing.js"></script>

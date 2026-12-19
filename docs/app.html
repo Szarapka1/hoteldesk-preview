@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="icon.svg">
+<script src="js/img-fallback.js"></script>
 </head>
 <body class="app">
 <a class="skip" href="#view">Skip to content</a>
@@ -17,11 +18,10 @@
     <a class="logo" href="index.html" id="logo">Turndown</a>
     <nav class="apptabs" id="nav" aria-label="Main"></nav>
     <a class="btn new" href="#new" id="newbtn">New ticket</a>
-    <a class="me" id="who" href="#settings/billing" aria-label="Account"></a>
   </div>
 </header>
-<div class="demo-strip" role="note"><div class="bar"><span><b>Demo hotel.</b> <span class="long">Riverside Hotel is invented: its people, rooms, messages and photos. Kept on this device. Nothing is ever sent.</span><span class="short-s"> Invented, nothing is sent.</span></span><button type="button" id="reset">Start over</button></div></div>
 <main class="page" id="view" tabindex="-1"><p class="muted">Loading the demo hotel…</p></main>
+<footer class="app-foot" role="note"><div class="bar"><span><b>Demo hotel.</b> Riverside Hotel is invented: its people, rooms, messages and photos (AI-made). Kept on this device. Nothing is ever sent.</span><span class="links"><a href="#new/import">Import a chat, list or email</a><a href="#settings/billing">Account</a><button type="button" id="reset">Start over</button></span></div></footer>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

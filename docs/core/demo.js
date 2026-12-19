@@ -1,9 +1,10 @@
-// demo.js: the clearly labelled DEMO hotel, "Riverside Hotel" (24 rooms, 1 to 24, on three floors, and six
-// common areas). Every person, number and message is invented (phone numbers are in the 555-01xx range reserved
+// demo.js: the clearly labelled DEMO hotel, "Riverside Hotel" (24 rooms with list codes R101 to R124: the floor view shows
+// floors 3, 2 and 1 as rooms 31-36, 21-26 and 11-16 as in the design; rooms 5, 7, 8, 9, 18 and 307 are on the list but not in
+// the floor view, because the design's board and handover name them; plus six common areas). Every person, number and message is invented (phone numbers are in the 555-01xx range reserved
 // for fiction). Nothing here is a real hotel, guest or worker.
 // The day is built by running the conversation through the real engine (ingest), plus the manager's own actions
-// through the same functions the app uses (confirmDraft, managerAssign), so what the demo shows is what the code does.
-import { createHotel, ingest, signOff, managerAssign, NUDGE } from './conversation.js';
+// through the same functions the app uses (confirmDraft, managerComplete), so what the demo shows is what the code does.
+import { createHotel, ingest, signOff, managerComplete, NUDGE } from './conversation.js';
 import { draftFromManager, confirmDraft } from './create.js';
 import { monitor } from './monitor.js';
 import { defaultPolicy } from './policy.js';
@@ -22,7 +23,7 @@ export const RIVERSIDE_AREAS = [
   { id: 'back_office', label: 'Back Office', words: ['back office', 'office', 'oficina', 'bureau', 'escritorio', 'buro', 'ufficio'] },
 ];
 
-// [id, name, department, language, shift, colour]. Shift: 'day' started about six hours ago, 'maint' about one.
+// [id, name, department, language, shift, colour]. Shift: 'day' started about six hours ago, 'maint' starts in about an hour.
 export const DEMO_STAFF = [
   ['mg1', 'Sophie Grant', 'management', 'en', 'day', '#2f4a3a'],
   ['hk1', 'Maria Lopez', 'housekeeping', 'es', 'day', '#b8664a'],
@@ -35,20 +36,22 @@ export const DEMO_STAFF = [
 ];
 
 const TYPES = ['Queen', 'King', 'Twin', 'Queen', 'King', 'Twin', 'Accessible', 'Suite'];
+// The floor view (design P5): floor 1 = 11-16, floor 2 = 21-26, floor 3 = 31-36. floor: null = on the list, not drawn.
+export const FLOOR_ROOMS = [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 31, 32, 33, 34, 35, 36];
+export const OFF_FLOOR_ROOMS = [5, 7, 8, 9, 18, 307];
 export function demoRooms() {
-  const rooms = [];
-  const cleaning = new Set(['3', '6', '11', '15', '20', '23']);
-  for (let n = 1; n <= 24; n++) {
+  const cleaning = new Set(['13', '15', '22', '26', '31', '35']);
+  const all = [...FLOOR_ROOMS.map((n) => [n, Math.floor(n / 10)]), ...OFF_FLOOR_ROOMS.map((n) => [n, null])];
+  return all.map(([n, floor], i) => {
     const number = String(n);
-    rooms.push({ number, floor: Math.ceil(n / 8), type: TYPES[(n - 1) % 8], hk: cleaning.has(number) ? 'dirty' : n % 5 === 0 ? 'inspected' : 'clean', occupied: n % 3 !== 0, dnd: false, updatedAt: null });
-  }
-  return rooms;
+    return { number, code: 'R1' + String(i + 1).padStart(2, '0'), floor, type: TYPES[i % 8], hk: cleaning.has(number) ? 'dirty' : n % 5 === 0 ? 'inspected' : 'clean', occupied: n % 3 !== 0, dnd: false, updatedAt: null };
+  });
 }
 
 function shiftsFor(now) {
   const hh = (h) => String(((Math.floor(h) % 24) + 24) % 24).padStart(2, '0') + ':00';
   const h = new Date(now).getHours();
-  return { day: { start: hh(h - 6), end: hh(h + 2) }, maint: { start: hh(h - 1), end: hh(h + 7) } };
+  return { day: { start: hh(h - 6), end: hh(h + 2) }, maint: { start: hh(h + 1), end: hh(h + 9) } };
 }
 
 export function demoStaff(now = new Date()) {
@@ -68,13 +71,20 @@ const HISTORY = [
   [21, 70, 'hk1', 'room 12 AC not working', 'mt1', '12 AC fixed, filter cleaned', 'IMG_1880.jpg'],
   [9, 50, 'fd1', 'AC broken room 12, guest complaining', 'mt2', 'AC 12 fixed again, reset the unit', 'IMG_2011.jpg'],
   [33, 30, 'hk3', 'toilet blocked room 22', 'mt1', '22 toilet unblocked, done', null],
-  [15, 20, 'fd1', 'room 3 TV remote not working', 'mt2', 'room 3 remote replaced', null],
+  [15, 20, 'fd1', 'room 33 TV remote not working', 'mt2', 'room 33 remote replaced', null],
   [12, 40, 'hk2', 'room 9 tap dripping', 'mt1', 'room 9 tap washer replaced', 'IMG_2050.jpg'],
 ];
 
+// The design brief's demo moment: Tuesday 21 January 2025, 14:28:50, early in the evening shift (14:00 to 22:00).
+// The app runs the demo on a clock that starts here (js/clock.js); the day below is written relative to `now`,
+// so it reads the same whatever clock it is given.
+export const DEMO_MOMENT = [2025, 0, 21, 14, 28, 50];
+
 export function makeDemoHotel(now = new Date()) {
+  const policy = defaultPolicy();
+  policy.unassignedMinutes = 30;
   const s = createHotel({
-    hotelId: DEMO_HOTEL_ID, name: DEMO_HOTEL_NAME, staff: demoStaff(now), rooms: demoRooms(), areas: RIVERSIDE_AREAS, policy: defaultPolicy(), users: DEMO_USERS, firstTicketNo: 1001,
+    hotelId: DEMO_HOTEL_ID, name: DEMO_HOTEL_NAME, staff: demoStaff(now), rooms: demoRooms(), areas: RIVERSIDE_AREAS, policy, users: DEMO_USERS, firstTicketNo: 4170,
     connections: [
       { id: 'bridge1', kind: 'bridge', label: 'Staff chat (authorised WhatsApp)', chat: DEMO_CHAT, status: 'ok', lastSeen: new Date(now.getTime() - 60000).toISOString(), offlineMinutes: 10 },
     ],
@@ -82,50 +92,82 @@ export function makeDemoHotel(now = new Date()) {
   s.demo = true;
   s.chatEmail = 'updates@riverside.turndown.demo';
   const ago = (m) => new Date(now.getTime() - m * 60000);
+  // A clock time today (or `day` days earlier), placed relative to now as if now were 14:28:50.
+  const NOW_S = 14 * 3600 + 28 * 60 + 50;
+  const at = (h, m, sec = 0, day = 0) => new Date(now.getTime() - (NOW_S - (h * 3600 + m * 60 + sec)) * 1000 - day * 864e5);
   let n = 0;
-  const say = (m, from, text, extra = {}) => {
+  const say = (when, from, text, extra = {}) => {
     const id = 'wa' + (++n);
-    ingest(s, { id, hotelId: s.hotelId, chat: extra.chat || DEMO_CHAT, from, at: ago(m), text, source: extra.source || 'whatsapp', ...extra });
+    ingest(s, { id, hotelId: s.hotelId, chat: extra.chat || DEMO_CHAT, from, at: when, text, source: extra.source || 'whatsapp', ...extra });
     return id;
   };
+  const byMsg = (id) => s.tickets.find((t) => t.messageIds.includes(id));
   // The manager's own work, through the same functions as the New ticket screen.
-  const managerTicket = (m, text, { what, staffId, message, category, department }) => {
-    const d = draftFromManager(s, text, ago(m));
+  const managerTicket = (when, text, { what, staffId, message, category, department, priority }) => {
+    const d = draftFromManager(s, text, when);
     if (category) d.category = category;
     if (department) d.department = department;
     if (d.priority === 'low') d.priority = 'normal';
+    if (priority) d.priority = priority;
     d.title = `${what}, ${d.title.split(', ').pop()}`;
-    return confirmDraft(s, d, { by: 'u1', at: ago(m), assignee: staffId, message, task: what });
+    return confirmDraft(s, d, { by: 'u1', at: when, assignee: staffId, message, task: what }).ticket;
   };
+  const patch = (t, p) => Object.assign(s.tickets.find((x) => x.id === t.id), p);
 
   for (const [days, later, who, report, fixer, fix, photo] of HISTORY) {
-    say(days * 1440, who, report);
-    say(days * 1440 - later, fixer, fix, photo ? { photo: { name: photo } } : {});
+    say(ago(days * 1440), who, report);
+    say(ago(days * 1440 - later), fixer, fix, photo ? { photo: { name: photo } } : {});
   }
+  const FIX_NAMES = { 'room 12 AC not working': 'Clean AC filter', 'AC broken room 12, guest complaining': 'Reset AC unit', 'toilet blocked room 22': 'Unblock toilet', 'room 33 TV remote not working': 'Replace TV remote', 'room 9 tap dripping': 'Replace tap washer' };
+  for (const t of s.tickets) { const m = s.messages[t.messageIds[0]]; if (m && FIX_NAMES[m.text]) t.task = FIX_NAMES[m.text]; }
   for (const t of s.tickets) if (t.state === 'done') signOff(s, t.id, { by: 'u1', at: new Date(new Date(t.doneAt).getTime() + 3 * 3600e3), note: 'checked on the walk-round' });
 
-  // Today. Ticket numbers continue from the hotel's own sequence (the towel rail is #1042, the tap #1043).
-  s.nextNo = 1039;
-  say(240, 'hk1', 'Buenos días equipo ☀️');
-  say(205, 'hk1', 'Habitación 16 la ducha gotea');
-  say(150, 'fd1', 'guest in room 21 wants extra pillows');
-  say(130, 'fd1', 'Lobby door handle is loose');
-  // Nobody from maintenance was on shift yet: the manager gives the shower to Sam; the lobby handle is still waiting.
-  managerAssign(s, s.tickets.find((t) => t.room === '16' && t.state === 'open').id, 'mt2', { by: 'u1', at: ago(125) });
-  managerTicket(118, 'Tighten towel rail room 14', { what: 'Tighten towel rail', staffId: 'mt1', message: 'Please fix the loose towel rail in room 14.' });
-  say(90, 'mt2', 'chambre 16 je commence, la douche');
-  say(65, 'mt1', 'Tightened. All done.', { photo: { name: 'IMG_3102.jpg' } });
-  const tap = say(60, 'mt1', 'Leaking tap room 9.', { photo: { name: 'IMG_3107.jpg' } });
-  say(55, 'hk3', 'quarto 7 precisa de toalhas');
-  say(50, 'fd1', 'I can take the towels up to room 7');
-  say(40, 'hk4', 'Gym needs fresh towels');
-  say(35, 'mt1', 'Fixed the tap. Can I close this ticket?', { replyTo: tap });
-  managerTicket(30, 'Extra towels room 24', { what: 'Extra towels', staffId: 'hk2', message: 'Hi Jamie, could you take extra towels to room 24? Please send a short update when done.' });
-  managerTicket(25, 'Clean and prepare room 18 for arrival', { what: 'Clean and prepare', staffId: 'hk1', category: 'cleaning', department: 'housekeeping', message: 'Hi Maria, could you clean and prepare room 18 for the next arrival? Reply "ready" when it is done.' });
-  say(22, 'fd1', 'Restaurant floor is sticky, needs mopping after breakfast');
-  managerTicket(20, 'Fix AC room 12', { what: 'Fix AC', staffId: 'mt1', message: 'Marco, please fix the AC in room 12.' });
-  say(2, 'mt1', 'Checking now', { photo: { name: 'IMG_3120.jpg' } });
-  say(1, 'hk1', '18 ready');
+  // Yesterday: room 307's light bulb, replaced and signed off, and this morning someone says it is still out (a status conflict).
+  const bulb307 = say(at(16, 30, 0, 1), 'hk4', 'room 307 light bulb not working');
+  say(at(18, 10, 0, 1), 'mt1', 'room 307 light bulb replaced');
+  { const t = byMsg(bulb307); if (t.state === 'done') signOff(s, t.id, { by: 'u1', at: at(19, 0, 0, 1), note: 'checked on the walk-round' }); }
+  say(at(9, 30), 'hk4', 'room 307 light bulb still not working');
+  patch(byMsg(bulb307), { task: 'Replace light bulb' });
+
+  // This morning: jobs for tomorrow, given out by the manager with an approved message each.
+  const tomorrow = (h) => at(h, 0, 0, -1).toISOString();
+  // Room 12's second open task (the Rooms panel shows Open tasks (2)).
+  patch(managerTicket(at(9, 5), 'Extra pillows room 12', { what: 'Extra pillows', staffId: 'hk2', category: 'amenities', department: 'housekeeping', message: 'Hi Jamie, could you take two extra pillows to room 12 before tomorrow 9am? Please send a short update when done.' }), { deadline: tomorrow(9) });
+  patch(managerTicket(at(9, 20), 'Restock gym towels', { what: 'Restock towels', staffId: 'hk4', category: 'linen', department: 'housekeeping', message: 'Hi Joon, could you restock the gym towels before it opens tomorrow at 7am? Please send a short update when done.' }), { deadline: tomorrow(7) });
+  patch(managerTicket(at(9, 40), 'Mop the restaurant floor', { what: 'Mop the floor', staffId: 'hk3', category: 'cleaning', department: 'housekeeping', message: 'Hi Ana, could you mop the restaurant floor after service, before tomorrow 7am? Please send a short update when done.' }), { deadline: tomorrow(7) });
+  patch(managerTicket(at(10, 0), 'Fix shower room 16', { what: 'Fix shower', staffId: 'mt2', message: 'Hi Sam, could you fix the dripping shower in room 16 tomorrow by 11am? The part arrives in the morning. Please send a photo when done.' }), { deadline: tomorrow(11) });
+  // Small jobs the manager closes herself this afternoon, after seeing them done.
+  const bulb = managerTicket(at(10, 30), 'Fix curtain rail room 33', { what: 'Fix curtain rail', staffId: 'mt2', category: 'furniture', department: 'maintenance', message: 'Hi Sam, could you fix the curtain rail in room 33? Please send a short update when done.' });
+  const minibar = managerTicket(at(10, 45), 'Restock minibar room 32', { what: 'Restock minibar', staffId: 'hk4', category: 'amenities', department: 'housekeeping', message: 'Hi Joon, could you restock the minibar in room 32? Please send a short update when done.' });
+  const dryer = managerTicket(at(11, 15), 'Replace hair dryer room 15', { what: 'Replace hair dryer', staffId: 'hk3', category: 'amenities', department: 'housekeeping', message: 'Hi Ana, could you swap the hair dryer in room 15 for a new one? Please send a short update when done.' });
+
+  managerTicket(at(13, 0), 'Clean and prepare room 18 for arrival', { what: 'Clean and prepare', staffId: 'hk1', category: 'cleaning', department: 'housekeeping', message: 'Hi Maria, could you clean and prepare room 18 for the next arrival? Reply "ready" when it is done.' });
+  const towels7 = say(at(13, 5), 'hk3', 'quarto 7 precisa de toalhas');
+  patch(byMsg(towels7), { task: 'Extra towels', deadline: tomorrow(10) });
+  say(at(13, 8), 'fd1', 'I can take the towels up to room 7');
+  // Marco reports the tap in room 9 before his shift (nobody from maintenance is on yet), then fixes it himself.
+  const tap = say(at(13, 20), 'mt1', 'Leaking tap room 9.', { photo: { name: 'IMG_3107.jpg' } });
+  say(at(13, 40), 'mt1', 'Fixed the tap. Can I close this ticket?', { replyTo: tap, photo: { name: 'IMG_3109.jpg' } });
+  {
+    // Nobody was ever given this job: it waits for the manager to approve closing it.
+    const t = byMsg(tap);
+    patch(t, { task: 'Fix tap', priority: 'high', assignee: null, events: t.events.filter((e) => !(e.type === 'state' && e.to === 'assigned')) });
+  }
+  managerComplete(s, bulb.id, { by: 'u1', at: at(14, 4) });
+  const ac = managerTicket(at(14, 5), 'Fix AC room 12 today by 4pm', { what: 'Fix AC', staffId: 'mt1', priority: 'high', message: 'Hi Marco, could you fix the AC in room 12 today by 4pm? Please send a photo and a short update when done.' });
+  managerComplete(s, minibar.id, { by: 'u1', at: at(14, 9) });
+  const lobby = say(at(14, 12), 'fd1', 'Lobby door handle is loose', { photo: { name: 'IMG_3115.jpg' } });
+  patch(byMsg(lobby), { task: 'Loose door handle' });
+  managerComplete(s, dryer.id, { by: 'u1', at: at(14, 15) });
+  managerTicket(at(14, 16), 'Extra towels room 24 by 3pm', { what: 'Extra towels', staffId: 'hk2', message: 'Hi Jamie, could you take extra towels to room 24 by 3pm? Please send a short update when done.' });
+  say(at(14, 27, 5), 'mt1', 'Checking now', { photo: { name: 'IMG_3120.jpg' } });
+  say(at(14, 27, 55), 'hk1', 'Ready', { photo: { name: 'IMG_3122.jpg' }, _intent: 'done' });
+
+  // Ticket numbers in the order the tickets were made, so the lobby report is T-4187 as on the handover.
+  const order = [...s.tickets].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const base = 4187 - order.indexOf(byMsg(lobby));
+  order.forEach((t, i) => { t.no = base + i; });
+  s.nextNo = base + order.length;
   monitor(s, now);
   return s;
 }

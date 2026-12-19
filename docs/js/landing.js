@@ -1,6 +1,6 @@
 // Landing page: the instant, no-sign-in try-out runs the real Turndown engine on a tiny throwaway hotel.
 import { icon, logoMark, googleG } from './icons.js';
-import { heroIllustration, demoPhoto, scribble } from './art.js';
+import { heroIllustration, scribble } from './art.js';
 import { createHotel, ingest, openAttention } from '../core/conversation.js';
 import { demoStaff, demoRooms, RIVERSIDE_AREAS } from '../core/demo.js';
 import { locationLabel, DEPARTMENTS } from '../core/locations.js';
@@ -14,18 +14,13 @@ $('logo').insertAdjacentHTML('afterbegin', logoMark);
 $('cta-google').innerHTML = googleG + ' Continue with Google';
 document.querySelector('.play').innerHTML = icon('play');
 
-// Hero: the drawing, unless an AI-made photo has been dropped in at img/hero.jpg. Swapping is just adding that file.
-const hero = $('hero-visual');
+// Hero: the AI-made photo (img/hero.jpg or .png, see index.html). The drawing sits behind it and shows only if
+// the photo is missing (js/img-fallback.js removes the photo and the "has-photo" class then).
 $('hero-illus').innerHTML = heroIllustration;
-$('hero-pic').innerHTML = demoPhoto('hvac', { label: false });
 $('hero-nudge').innerHTML = icon('spark');
-const photo = new Image();
-photo.onload = () => { hero.querySelector('.photo-layer').style.backgroundImage = `url("${hero.dataset.photo}")`; hero.classList.add('has-photo'); $('hero-note').textContent = 'AI-made image, not a real customer'; };
-photo.src = hero.dataset.photo;
 
 $('strip3').innerHTML = [['tickets', 'Assign work'], ['camera', 'Reply with a photo'], ['spark', 'Nudge updates the board']].map(([ic, t]) => `<div class="it"><span class="ic">${icon(ic)}</span>${t}</div>`).join('');
 $('scribble').innerHTML = scribble;
-$('pic-1042').innerHTML = demoPhoto('furniture', { label: false });
 $('arrow-1').innerHTML = icon('arrow');
 $('arrow-2').innerHTML = icon('arrow');
 $('nudge-1').innerHTML = icon('spark');
@@ -34,15 +29,15 @@ $('by-1').innerHTML = `${icon('spark')} Updated by Nudge`;
 $('also-res').innerHTML = `${icon('arrow')} <span class="nudge-mark" style="width:24px;height:24px">${icon('spark')}</span> Nudge creates ticket #1043 · Leaking tap, Room 9`;
 
 const EXAMPLES = [
-  ['es', 'hk1', 'habitación 5 sin agua caliente'],
+  ['es', 'hk1', 'habitación 15 sin agua caliente'],
   ['en', 'fd1', 'guest in 12 says the AC is broken too'],
   ['en', 'mt2', 'I can take room 12, I have the part'],
   ['en', 'mt1', '12 fixed'],
   ['en', 'hk2', 'Room 21 replaced the reading light'],
-  ['en', 'fd1', 'Room 20 socket is sparking'],
-  ['fr', 'mt2', 'chambre 8 la télé ne marche pas'],
-  ['de', 'fd1', 'Zimmer 17 Heizung kaputt'],
-  ['en', 'hk1', 'I can fix the TV in 8'],
+  ['en', 'fd1', 'Room 25 socket is sparking'],
+  ['fr', 'mt2', 'chambre 34 la télé ne marche pas'],
+  ['de', 'fd1', 'Zimmer 26 Heizung kaputt'],
+  ['en', 'hk1', 'I can fix the TV in 34'],
 ];
 
 

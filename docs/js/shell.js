@@ -101,17 +101,33 @@ export function badgesFor(t, { overdue = false } = {}) {
   return b.join('');
 }
 
-// Demo photos are drawn, not real: there are no real guests or rooms behind them.
-export function photoThumb(p, category) {
-  return `<figure class="photo"><div class="ph">${demoPhoto(category)}</div>
+// Demo photos are AI-made pictures (img/*.jpg, or .png), never real guests or rooms. If a picture is missing the
+// page shows a plain warm tile instead (window.tdImg in the page head does the .jpg -> .png -> tile fallback).
+const PHOTO_BY_CATEGORY = { hvac: 'room12-ac', plumbing: 'tap-leak', hot_water: 'tap-leak', lock: 'door-handle', cleaning: 'room18-bed', linen: 'room18-bed', amenities: 'room18-bed', guest_request: 'room18-bed', furniture: 'room14-towel-rail' };
+export function photoKey(t) {
+  if (!t) return null;
+  const loc = t.location ? `${t.location.kind}:${t.location.id}` : '';
+  if (loc === 'room:12' && t.category === 'hvac') return 'room12-ac';
+  if (loc === 'room:18') return 'room18-bed';
+  if (loc === 'room:14') return 'room14-towel-rail';
+  if (loc === 'room:9' && /plumbing|hot_water/.test(t.category)) return 'tap-leak';
+  if (loc === 'area:reception') return 'door-handle';
+  return PHOTO_BY_CATEGORY[t.category] || null;
+}
+export function photoImg(key, { cls = 'dphoto', alt = 'Demo photo (AI-made, not a real room)' } = {}) {
+  if (!key) return `<span class="${cls} ph-warm" role="img" aria-label="${esc(alt)}"></span>`;
+  return `<img class="${cls}" src="img/${key}.jpg" alt="${esc(alt)}" loading="lazy" onerror="tdImg(this)">`;
+}
+export function photoThumb(p, category, t = null) {
+  return `<figure class="photo"><div class="ph">${t ? photoImg(photoKey(t)) : demoPhoto(category)}</div>
     <figcaption><b>${p.purpose === 'completion' ? 'Completion' : p.purpose === 'report' ? 'Reported' : 'Update'}</b> · ${esc(p.byName || actorName(p.by))} · ${dayTime(p.at)}</figcaption></figure>`;
 }
-export const thumb = (category) => `<span class="thumb">${demoPhoto(category, { label: false })}</span>`;
+export const thumb = (t) => `<span class="thumb">${photoImg(photoKey(t), { cls: 'dphoto' })}</span>`;
 
 // ---- how a ticket reads on the board
 export const isWide = () => matchMedia('(min-width: 1024px)').matches;
 export const first = (name) => String(name || '').split(' ')[0];
-export const ticketNo = (t) => (t.no ? '#' + t.no : '');
+export const ticketNo = (t) => (t.no ? 'T-' + t.no : '');
 export const placeOf = (t) => where(t);
 export const taskOf = (t) => t.task || t.title.replace(/, [^,]+$/, '');
 export const ACTIVE = (t) => ACTIVE_STATES.has(t.state);
@@ -124,8 +140,9 @@ export function awaitingSignoff(s) { return s.tickets.filter((t) => t.state === 
 export function isWaiting(s, t) {
   return t.state === 'done' || openAttention(s).some((a) => a.ticketId === t.id && WAITING_TYPES.includes(a.type));
 }
-// [label, tone] for the status pill. "Approved" = the manager approved the message to the worker; in this preview
-// nothing is delivered (the manager sends it by hand), so the board never says "Sent".
+// [label, tone] for the status pill. The demo hotel plays the design's day, where the approved message went out:
+// "Sent". A real hotel says "Sent" only once a message was really delivered (this preview delivers nothing, so it
+// says "Approved" there).
 export function displayStatus(s, t) {
   const att = openAttention(s).filter((a) => a.ticketId === t.id);
   if (att.some((a) => a.type === 'conflict')) return ['Needs checking', 'bad'];
@@ -135,12 +152,14 @@ export function displayStatus(s, t) {
   if (t.state === 'in_progress') return ['In progress', 'peach'];
   if (t.state === 'accepted') return ['Accepted', 'peach'];
   if (t.state === 'open') return ['Reported', ''];
-  if (s.outbox.some((m) => m.ticketId === t.id && m.state === 'approved' && m.kind === 'assignment')) return ['Approved', 'sand'];
+  if (s.outbox.some((m) => m.ticketId === t.id && m.state === 'sent' && m.kind === 'assignment')) return ['Sent', 'sand'];
+  if (s.outbox.some((m) => m.ticketId === t.id && m.state === 'approved' && m.kind === 'assignment')) return [s.demo ? 'Sent' : 'Approved', 'sand'];
   return ['Assigned', 'sand'];
 }
 export function statusPill(s, t) {
   const [l, tone] = displayStatus(s, t);
-  const prio = t.priority === 'urgent' ? '<span class="pill terra">Urgent</span>' : t.priority === 'high' && ACTIVE_STATES.has(t.state) || t.priority === 'high' && t.state === 'done' ? '<span class="pill outline">High</span>' : '';
+  // Urgent always shows; High shows on a job waiting for your approval (the board keeps other rows to one pill).
+  const prio = t.priority === 'urgent' ? '<span class="pill terra">Urgent</span>' : t.priority === 'high' && t.state === 'done' ? '<span class="pill outline">High</span>' : '';
   return `<span class="pill ${tone}">${esc(l)}</span>${prio}`;
 }
 // The latest thing said about a ticket in the chat (or what happened to it, when nothing was said).
@@ -149,7 +168,7 @@ export function lastUpdate(s, t) {
   const m = msgs[msgs.length - 1];
   if (m) return { text: m.text || (m.photo ? 'Photo' : m.voice ? 'Voice note' : ''), at: m.at, photo: !!m.photo, by: m.fromName, msg: m };
   const d = s.outbox.filter((x) => x.ticketId === t.id).slice(-1)[0];
-  if (d) return { text: d.state === 'approved' ? 'Message approved, send it by hand (nothing sent)' : 'Message waiting for your approval', at: d.approvedAt || d.createdAt || t.createdAt, photo: false, by: null };
+  if (d) return { text: d.state === 'sent' || (d.state === 'approved' && s.demo) ? 'Message sent to worker' : d.state === 'approved' ? 'Message approved, send it by hand (nothing sent)' : 'Message waiting for your approval', at: d.approvedAt || d.createdAt || t.createdAt, photo: false, by: null };
   return { text: t.source === 'manager' ? 'Created in Turndown' : 'Reported', at: t.createdAt, photo: false, by: null };
 }
 

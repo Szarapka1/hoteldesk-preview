@@ -12,14 +12,14 @@ const SCENES = {
   other: '<rect x="34" y="30" width="52" height="38" rx="8" fill="#f4f1ea" stroke="#c9bfae"/><circle cx="60" cy="49" r="10" fill="none" stroke="#9aa3a6" stroke-width="3"/>',
 };
 const SCENE_FOR = { hvac: 'hvac', hot_water: 'plumbing', plumbing: 'plumbing', furniture: 'furniture', cleaning: 'cleaning', linen: 'linen', amenities: 'linen', guest_request: 'linen', lock: 'lock', tv_wifi: 'other', electrical: 'other', appliance: 'other' };
-export function demoPhoto(category, { label = true } = {}) {
+export function demoPhoto(category, { label = false } = {}) {
   const k = SCENE_FOR[category] || 'other';
-  return `<svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Demo photo (drawn)"><rect width="120" height="90" fill="#efe5d4"/><rect y="70" width="120" height="20" fill="#e2d5bd"/>${SCENES[k]}${label ? '<rect x="4" y="74" width="40" height="12" rx="6" fill="rgba(30,42,33,.55)"/><text x="24" y="82.6" text-anchor="middle" font-family="system-ui, sans-serif" font-size="6.5" font-weight="700" fill="#fff">DEMO PHOTO</text>' : ''}</svg>`;
+  return `<svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Picture"><rect width="120" height="90" fill="#efe5d4"/><rect y="70" width="120" height="20" fill="#e2d5bd"/>${SCENES[k]}${label ? '<rect x="4" y="74" width="40" height="12" rx="6" fill="rgba(30,42,33,.55)"/><text x="24" y="82.6" text-anchor="middle" font-family="system-ui, sans-serif" font-size="6.5" font-weight="700" fill="#fff">DEMO PHOTO</text>' : ''}</svg>`;
 }
 
 // The landing hero, drawn: a warm hotel lobby with a maintenance worker holding a phone. Abstract figure, no face.
 export const heroIllustration = `
-<svg viewBox="0 0 500 440" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustration: a hotel lobby and a maintenance worker holding a phone">
+<svg viewBox="0 0 500 440" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Drawing: a hotel lobby and a maintenance worker holding a phone">
   <defs>
     <linearGradient id="hw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3e3c8"/><stop offset="1" stop-color="#e6cfaa"/></linearGradient>
     <radialGradient id="hl" cx=".22" cy=".2" r=".6"><stop offset="0" stop-color="#fff4d9" stop-opacity=".95"/><stop offset="1" stop-color="#fff4d9" stop-opacity="0"/></radialGradient>
