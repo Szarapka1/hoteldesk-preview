@@ -127,5 +127,9 @@ export async function makeDemoWorld(now = new Date()) {
     const s = await send(a, stub, { at: ago(199) });
     world.messages[world.messages.indexOf(m)] = s;
   }
+  // Where the day's reports came from: the hotel's WhatsApp group has been busy for days.
+  world.channelLog = [];
+  for (let h = 72; h >= 1; h -= 2.5) world.channelLog.push({ channel: 'whatsapp', at: ago(h * 60).toISOString() });
+  world.channelFlags = {};
   return world;
 }

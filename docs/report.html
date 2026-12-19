@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Report a problem · HotelDesk</title>
+<meta name="theme-color" content="#1f4e4a"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="stylesheet" href="css/style.css"></head>
+<body class="app">
+<header class="appbar"><div class="wrap"><a class="logo" href="index.html">HotelDesk</a></div></header>
+<main class="view wrap" id="view">
+  <h1>Report a problem</h1>
+  <p class="muted">No login. Write it, add a photo or a voice note, in any language. It goes straight to the board.</p>
+  <form id="f" autocomplete="off">
+    <label for="who">Your name</label><input id="who" type="text" maxlength="40" placeholder="Maria">
+    <label for="msg" style="margin-top:12px">What is wrong? Which room?</label>
+    <textarea id="msg" rows="4" maxlength="400" placeholder="e.g. AC broken room 12"></textarea>
+    <div class="row" style="margin-top:10px">
+      <label class="btn ghost small" for="photo">Add a photo</label><input id="photo" type="file" accept="image/*" capture="environment" hidden>
+      <button class="btn ghost small" type="button" id="rec">Record a voice note</button>
+    </div>
+    <p class="muted" id="att" style="font-size:14px;min-height:20px"></p>
+    <button class="bigbtn" type="submit">Send report</button>
+  </form>
+  <div id="done"></div>
+  <p class="muted" style="font-size:13px;margin-top:18px">Preview: this demo keeps the report on this device. In a real hotel it goes to that hotel's board. Photos and voice notes are attached for a person to look at; HotelDesk cannot read them yet.</p>
+</main>
+<script type="module" src="js/report.js"></script>
+</body></html>

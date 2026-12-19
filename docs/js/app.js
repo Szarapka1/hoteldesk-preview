@@ -6,11 +6,14 @@ import { handleMessage, listenIn, runChase, moveTicket, setRoomStatus, pmsFor, s
 import { ROLE_PERSON, ROLE_INFO } from './demo-data.js';
 import { esc, ago, hhmm, LANG_NAMES, ROLE_LABEL, STATE_LABEL, HK_LABEL, pmsExplain, ticketBadges } from './render.js';
 import { ACTIVE_STATES, canRoleMove, sortTickets } from '../core/tickets.js';
-import { approve, reject, editDraft, send, canApprove, WhatsAppTwilioStub } from '../core/outbox.js';
+import { createDraft, approve, reject, editDraft, send, canApprove, WhatsAppTwilioStub } from '../core/outbox.js';
 import { repeatFaults } from '../core/faults.js';
 import { writeHandover } from '../core/handover.js';
 import { parseChatExport, readList, readEmail, understand, summarize, describe, SOURCES } from '../core/ingest.js';
+import { channelHealth, trouble, alive, recordChannel, handSendLinks, CHANNEL_LABELS } from '../core/channels.js';
 import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js';
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view');
@@ -44,7 +47,7 @@ function drawChrome(route) {
   $('#rolepick').innerHTML = `${avatar(p)}<span>${esc(firstName(p))} · ${ROLE_INFO[role()].label}</span>`;
   const drafts = W.messages.filter((m) => m.state === 'draft' && canApprove(m, role())).length;
   const mine = W.tickets.filter((t) => t.assignee === p.id && ACTIVE_STATES.has(t.state)).length;
-  const tabRoute = ['handover', 'faults', 'alongside', 'whatsapp'].includes(route) ? 'more' : route;
+  const tabRoute = ['handover', 'faults', 'alongside', 'whatsapp', 'channels'].includes(route) ? 'more' : route;
   $('#tabbar').innerHTML = TABS.map(([r, label, ic]) => {
     const n = r === 'outbox' ? drafts : r === 'tickets' && ['housekeeper', 'maintenance'].includes(role()) ? mine : 0;
     return `<a href="#${r}" class="${tabRoute === r ? 'on' : ''}" ${tabRoute === r ? 'aria-current="page"' : ''}>${icon(ic)}${label}${n ? `<span class="dot">${n}</span>` : ''}</a>`;
@@ -65,7 +68,7 @@ function ticketCard(t, { open = false } = {}) {
   return `<article class="tk ${t.priority} ${closed ? 'closed' : ''}" data-ticket="${t.id}">
     <div class="spread"><div class="row">${t.room ? `<span class="room">${esc(t.room)}</span>` : ''}<span class="t">${esc(t.title.replace(/, (no )?room.*$/i, ''))}</span></div>
     <span class="badge ${t.state === 'done' || t.state === 'verified' ? 'clean' : ''}">${STATE_LABEL[t.state]}</span></div>
-    <div class="meta">${ticketBadges(t)}<span>${who ? esc(who.name) : 'Unassigned'}</span><span>· ${ago(t.createdAt)}</span>${t.source && SOURCES[t.source] ? `<span class="badge via">via ${esc(SOURCES[t.source])}</span>` : ''}${t.escalationLevel ? `<span class="badge urgent">Escalated</span>` : ''}</div>
+    <div class="meta">${ticketBadges(t)}<span>${who ? esc(who.name) : 'Unassigned'}</span><span>· ${ago(t.createdAt)}</span>${t.source && t.source !== 'typed' && SOURCES[t.source] ? `<span class="badge via">via ${esc(SOURCES[t.source])}</span>` : ''}${t.escalationLevel ? `<span class="badge urgent">Escalated</span>` : ''}</div>
     ${open ? ticketDetail(t) : ''}
   </article>`;
 }
@@ -184,6 +187,7 @@ function viewHome() {
       <div id="compose-result">${resultCard(ui.lastResult)}</div>
     </div>
     <a class="card alo-card" href="#alongside"><div class="spread"><div><h3 style="margin:0">Keep your WhatsApp group, paper list and phone calls</h3><small>HotelDesk reads them and builds the board. Nobody changes anything.</small></div>${icon('share')}</div></a>
+    ${channelCard()}
     <h2>Right now</h2>
     <div class="stats">
       <a class="stat" href="#tickets"><b>${active.length}</b><span>Open jobs</span></a>
@@ -266,7 +270,7 @@ function viewOutbox() {
   return `<h1>Outbox</h1>
     <p class="muted">Everything HotelDesk wants to send waits here until someone approves it.</p>
     <div class="chips" style="margin-bottom:14px"><button class="chip ${tab === 'draft' ? 'on' : ''}" data-otab="draft">To approve (${W.messages.filter((m) => m.state === 'draft').length})</button><button class="chip ${tab !== 'draft' ? 'on' : ''}" data-otab="done">Approved and sent</button></div>
-    <p class="note info">${icon('shield')} WhatsApp sending is not switched on yet. Approved WhatsApp messages are recorded here, not delivered. Notes for the desk and managers show in the app.</p>
+    <p class="note info">${icon('shield')} Nothing is sent by HotelDesk. After you approve a message, tap WhatsApp or SMS on it to send that exact text yourself. Notes for the desk and managers show in the app.</p>
     ${list.length ? list.slice(0, 50).map((m) => {
       const can = canApprove(m, r);
       const editing = ui.editing === m.id;
@@ -274,6 +278,7 @@ function viewOutbox() {
         <div class="spread"><div class="row"><span class="badge">${m.channel === 'whatsapp' ? icon('chat') + 'WhatsApp' : icon('bell') + 'In app'}</span><span class="badge">${aud[m.audience]}${m.toName ? ': ' + esc(m.toName) : ''}</span></div><span class="badge ${m.state}">${{ draft: 'Draft', approved: 'Approved', sent: m.stub ? 'Recorded' : 'Shown', rejected: 'Rejected', failed: 'Failed' }[m.state]}</span></div>
         ${editing ? `<textarea rows="4" data-editbody="${m.id}" style="margin-top:10px">${esc(m.body)}</textarea>` : `<p style="margin:10px 0 6px">${esc(m.body)}</p>`}
         <small class="muted">${ago(m.createdAt)} · by ${m.createdBy === 'agent' ? 'HotelDesk' : esc(m.createdBy)}${m.approvedBy ? ' · approved by ' + esc(staffById(W, m.approvedBy)?.name || m.approvedBy) : ''}</small>
+        ${m.state !== 'draft' && m.state !== 'rejected' && m.audience === 'staff' && m.to ? `<div class="handsend"><small>Send it yourself with one tap. HotelDesk sends nothing on its own.</small><div class="row" style="margin-top:6px">${handSendLinks({ phone: m.to, body: m.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div></div>` : ''}
         ${m.state === 'draft' ? (can ? `<div class="row" style="margin-top:10px">
             ${editing ? `<button class="btn small" data-save="${m.id}">Save</button>` : `<button class="btn small" data-approve="${m.id}">${icon('check')} Approve</button><button class="btn small ghost" data-edit="${m.id}">Edit</button>`}
             <button class="btn small ghost" data-reject="${m.id}">Don't send</button></div>`
@@ -287,6 +292,7 @@ function viewMore() {
   return `<h1>More</h1>
     <div class="menu">
       <a href="#alongside">${icon('share')}<div><b>Alongside: read what you already use</b><span>WhatsApp group, paper list, email, call notes</span></div></a>
+      <a href="#channels">${icon('shield')}<div><b>Routes in</b><span>Staff web app, share, WhatsApp, and whether each works</span></div></a>
       <a href="#whatsapp">${icon('share')}<div><b>Connect your hotel's WhatsApp</b><span>Link it like WhatsApp Web. Read-only to start.</span></div></a>
       <a href="#handover">${icon('handover')}<div><b>Shift handover</b><span>Written from the jobs of the shift</span></div></a>
       <a href="#faults">${icon('repeat')}<div><b>Repeat faults</b><span>Rooms with the same trouble again</span></div></a>
@@ -368,7 +374,18 @@ const ALO = {
     real: 'In the preview you type the line. Voice notes and call recordings need speech reading and are not built yet.',
   },
 };
+function takeShare() {
+  let raw = null;
+  try { raw = sessionStorage.getItem('hd-share'); sessionStorage.removeItem('hd-share'); } catch { /* blocked */ }
+  if (!raw) return;
+  const d = JSON.parse(raw);
+  let items = parseChatExport(d.text || '');
+  if (!items.length) items = readList(d.text || '', { at: new Date(), source: 'share', sender: 'Shared message' });
+  items.forEach((i) => { i.source = 'share'; });
+  ui.alo = { source: 'whatsapp', text: d.text || '', items, result: null, shared: true, attachments: d.attachments || [] };
+}
 function viewAlongside() {
+  takeShare();
   const a = ui.alo;
   const cur = ALO[a.source];
   const chips = Object.entries(ALO).map(([k, v]) => `<button class="chip ${a.source === k ? 'on' : ''}" data-asrc="${k}">${v.label}</button>`).join('');
@@ -398,6 +415,7 @@ function viewAlongside() {
   return `<h1>Alongside</h1>
     <p class="muted">Your team keeps doing what it does today. HotelDesk reads it and builds the board, the handover and the repeat-fault list from it.</p>
     <div class="card quiet"><b>HotelDesk stays quiet.</b> It never posts in your group and never messages a guest or a staff member by itself. Anything it wants to say is a draft you approve first.</div>
+    ${a.shared ? `<div class="card" style="border-color:var(--brass)"><b>Shared from your phone</b><br><small>Check what was understood below, then put it on the board.${a.attachments?.length ? ' Attached but not read yet (photos and voice notes need someone to look): ' + a.attachments.map((x) => esc(x.name)).join(', ') + '.' : ''}</small></div>` : ''}
     <h2>Where does it happen today?</h2>
     <div class="chips" style="margin-bottom:12px">${chips}</div>
     <p style="margin:0 0 10px">${esc(cur.how)}</p>
@@ -413,6 +431,32 @@ function viewAlongside() {
       <li><b>Paper, email, phone:</b> photo, forward, or type a line.</li>
       <li><b>Nothing to retrain:</b> staff who never open HotelDesk still get their jobs done and counted.</li>
     </ul></div>`;
+}
+
+// ---------------------------------------------------------------- channel health
+function channelCard() {
+  if (!['manager', 'front_desk'].includes(role())) return '';
+  const h = channelHealth(W, new Date());
+  const bad = trouble(h);
+  if (!bad.length) return `<a class="card" href="#channels" style="display:block;text-decoration:none;color:inherit;margin-top:12px"><div class="spread"><div><b>All routes in are working</b><br><small>${alive(h).map((c) => CHANNEL_LABELS[c] || c).join(', ') || 'No traffic yet'}</small></div><span class="badge clean">OK</span></div></a>`;
+  return `<a class="card chan-alert" href="#channels" style="display:block;text-decoration:none;color:inherit;margin-top:12px"><b>${bad.map((x) => esc(x.label)).join(', ')} ${bad[0].status === 'down' ? 'stopped' : 'went quiet'}</b><br><small>No jobs are lost: they still arrive from ${alive(h).map((c) => esc(CHANNEL_LABELS[c] || c)).join(', ') || 'the other routes'}. Tap for what to do.</small></a>`;
+}
+const STAFF_LINK = () => new URL('report.html', location.href).href;
+function viewChannels() {
+  const h = channelHealth(W, new Date());
+  const down = W.channelFlags?.whatsapp === 'down';
+  const bs = { ok: ['clean', 'Working'], quiet: ['high', 'Quiet'], down: ['urgent', 'Stopped'] };
+  return `<h1>Routes in</h1>
+    <p class="muted">Jobs reach the board from several places, so no single app (WhatsApp included) can switch the hotel off.</p>
+    ${h.map((x) => `<div class="card" style="margin-top:8px"><div class="spread"><div><b>${esc(x.label)}</b><br><small>${x.last ? 'Last: ' + ago(x.last) + ' · ' : ''}${x.last24h} in 24h</small>${x.note ? `<p class="note" style="margin:8px 0 0">${esc(x.note)}</p>` : ''}</div><span class="badge ${bs[x.status][0]}">${bs[x.status][1]}</span></div></div>`).join('')}
+    <h2>Always works: the staff web app</h2>
+    <div class="card"><p style="margin:0 0 10px">No login, no WhatsApp. Staff open one link (or scan a sticker) and press one big button to report in any language, with a photo or a voice note.</p>
+      <div class="row"><a class="btn small" href="report.html">Open it</a><a class="btn small ghost" href="sticker.html">Printable sticker</a><button class="btn small ghost" id="copy-staff">Copy link</button></div></div>
+    <h2>Also works</h2>
+    <div class="card"><ul class="plain"><li><b>Share:</b> on any WhatsApp message, photo or chat tap Share, then HotelDesk. Install HotelDesk to the home screen once to see it in the list.</li><li><b>Paper, call, email:</b> <a href="#alongside">Alongside</a>.</li></ul></div>
+    <h2>Try it</h2>
+    <div class="card"><p style="margin:0 0 10px">${down ? 'Pretending WhatsApp has been restricted. The board keeps working, and a message to staff is waiting in the Outbox for you to send by hand.' : 'See what happens if WhatsApp stops delivering.'}</p>
+      <button class="btn small ${down ? 'ghost' : ''}" id="sim-wa">${down ? 'Back to normal' : 'Pretend WhatsApp stopped'}</button></div>`;
 }
 
 // ---------------------------------------------------------------- Connect WhatsApp (linked device)
@@ -455,7 +499,7 @@ function viewWhatsapp() {
     <p class="muted">Keep using the WhatsApp your team already uses. HotelDesk joins it as a linked device and reads the work chats you choose.</p>${body}`;
 }
 
-const VIEWS = { whatsapp: viewWhatsapp, alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
+const VIEWS = { channels: viewChannels, whatsapp: viewWhatsapp, alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
 
 function render() {
   const route = (location.hash.slice(1) || 'home').split('?')[0];
@@ -525,6 +569,17 @@ view.addEventListener('click', async (e) => {
   const t = e.target;
   const q = (sel) => t.closest(sel);
   let b;
+  if (q('#sim-wa')) {
+    const down = W.channelFlags?.whatsapp === 'down';
+    W.channelFlags = { ...(W.channelFlags || {}), whatsapp: down ? 'ok' : 'down' };
+    if (!down && !W.messages.some((m) => m.kind === 'channel_notice' && m.state === 'draft')) {
+      const m = createDraft({ propertyId: W.propertyId, audience: 'staff', channel: 'whatsapp', kind: 'channel_notice', toName: 'All staff', to: '', body: `Team: WhatsApp is not working for HotelDesk right now. Please report jobs here instead: ${STAFF_LINK()}`, by: 'agent' });
+      W.messages.unshift(m);
+    }
+    commit();
+    return;
+  }
+  if (q('#copy-staff')) { try { await navigator.clipboard.writeText(STAFF_LINK()); toast('Staff link copied'); } catch { toast(STAFF_LINK()); } return; }
   if (q('#wa-start')) { ui.wa.step = 'qr'; return render(); }
   if (q('#wa-fake-scan')) { ui.wa.step = 'connected'; return render(); }
   if (q('#wa-unlink')) { ui.wa = { step: 'intro', sure: false, picked: { housekeeping: true, maintenance: true, staff: false }, result: null }; toast('Unlinked. Session wiped.'); return render(); }
@@ -549,6 +604,7 @@ view.addEventListener('click', async (e) => {
       : k === 'email' ? readEmail(text, { at: now })
       : k === 'call' ? readList(text, { at: now, source: 'call', sender: 'Front desk' })
       : readList(text, { at: now, source: 'paper' });
+    if (ui.alo.shared) ui.alo.items.forEach((i) => { i.source = 'share'; });
     ui.alo.result = null;
     if (!ui.alo.items.length) toast(k === 'whatsapp' ? 'No messages found. Paste the exported chat text.' : 'Nothing to read yet.');
     return render();
@@ -601,7 +657,7 @@ view.addEventListener('click', async (e) => {
     try {
       const a = approve(W.messages[i], { by: me().id, role: role() });
       W.messages[i] = await send(a, a.channel === 'whatsapp' ? whatsapp : inApp);
-      toast(a.channel === 'whatsapp' ? 'Approved. Recorded; WhatsApp sending is not switched on yet.' : 'Approved and shown in the app.');
+      toast(a.channel === 'whatsapp' ? 'Approved. Tap WhatsApp or SMS on it to send it yourself.' : 'Approved and shown in the app.');
       commit();
     } catch (err) { toast(err.message); }
     return;

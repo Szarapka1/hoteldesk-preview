@@ -8,6 +8,8 @@ export const SOURCES = {
   paper: 'Paper list or notebook',
   email: 'Email',
   call: 'Phone call note',
+  share: 'Shared to HotelDesk',
+  web: 'Staff web app',
   typed: 'Typed',
 };
 

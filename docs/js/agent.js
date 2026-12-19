@@ -9,6 +9,7 @@ import { MockPmsAdapter, SafeSync, SyncLog } from '../core/pms.js';
 import { createDraft } from '../core/outbox.js';
 import { isRepeat } from '../core/faults.js';
 import { understand, summarize, SOURCES } from '../core/ingest.js';
+import { recordChannel } from '../core/channels.js';
 
 export { CATEGORY_LABELS };
 
@@ -70,7 +71,8 @@ export async function setRoomStatus(world, roomNo, status, { by = null, at = new
 }
 
 // Handle one message. Returns everything the screen needs to show.
-export async function handleMessage(world, text, { from = null, at = new Date() } = {}) {
+export async function handleMessage(world, text, { from = null, at = new Date(), source = 'typed', attachments = [] } = {}) {
+  recordChannel(world, source, at);
   const parsed = parseMessage(text);
   const out = { parsed, ticket: null, pick: null, drafts: [], pms: null, closed: null, repeat: false, note: null };
   const sender = staffById(world, from);
@@ -103,6 +105,8 @@ export async function handleMessage(world, text, { from = null, at = new Date() 
   }
 
   let t = createTicket(parsed, { propertyId: world.propertyId, by: from, at });
+  t.source = source;
+  if (attachments.length) t.events.push({ at: new Date(at).toISOString(), type: 'note', by: from, note: 'Attached: ' + attachments.join(', ') + ' (HotelDesk cannot read photos or voice yet, someone needs to look)' });
   const res = autoAssign(t, world.staff, world.tickets, { at });
   t = res.ticket;
   out.pick = res.pick;
@@ -176,6 +180,7 @@ export async function listenIn(world, items, { by = null } = {}) {
     const at = new Date(u.at);
     const who = staffByName(world, u.sender);
     const reporter = who?.id || by;
+    recordChannel(world, u.source || 'typed', at);
     if (u.action === 'skip') { res.skipped++; continue; }
     if (u.action === 'review') { res.review.push(u); continue; }
     if (u.action === 'close') {
