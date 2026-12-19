@@ -15,7 +15,7 @@ import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view');
 let W; // the demo world
-const ui = { ticketFilter: 'active', openTicket: null, outboxTab: 'draft', editing: null, lastResult: null, shift: null, alo: { source: 'whatsapp', text: '', items: null, result: null } };
+const ui = { ticketFilter: 'active', openTicket: null, outboxTab: 'draft', editing: null, lastResult: null, shift: null, wa: { step: 'intro', sure: false, picked: { housekeeping: true, maintenance: true, staff: false }, result: null }, alo: { source: 'whatsapp', text: '', items: null, result: null } };
 const whatsapp = new WhatsAppTwilioStub();
 const inApp = { name: 'in-app', deliver: async () => ({ stub: false, id: 'in-app' }) };
 
@@ -44,7 +44,7 @@ function drawChrome(route) {
   $('#rolepick').innerHTML = `${avatar(p)}<span>${esc(firstName(p))} · ${ROLE_INFO[role()].label}</span>`;
   const drafts = W.messages.filter((m) => m.state === 'draft' && canApprove(m, role())).length;
   const mine = W.tickets.filter((t) => t.assignee === p.id && ACTIVE_STATES.has(t.state)).length;
-  const tabRoute = ['handover', 'faults', 'alongside'].includes(route) ? 'more' : route;
+  const tabRoute = ['handover', 'faults', 'alongside', 'whatsapp'].includes(route) ? 'more' : route;
   $('#tabbar').innerHTML = TABS.map(([r, label, ic]) => {
     const n = r === 'outbox' ? drafts : r === 'tickets' && ['housekeeper', 'maintenance'].includes(role()) ? mine : 0;
     return `<a href="#${r}" class="${tabRoute === r ? 'on' : ''}" ${tabRoute === r ? 'aria-current="page"' : ''}>${icon(ic)}${label}${n ? `<span class="dot">${n}</span>` : ''}</a>`;
@@ -287,6 +287,7 @@ function viewMore() {
   return `<h1>More</h1>
     <div class="menu">
       <a href="#alongside">${icon('share')}<div><b>Alongside: read what you already use</b><span>WhatsApp group, paper list, email, call notes</span></div></a>
+      <a href="#whatsapp">${icon('share')}<div><b>Connect your hotel's WhatsApp</b><span>Link it like WhatsApp Web. Read-only to start.</span></div></a>
       <a href="#handover">${icon('handover')}<div><b>Shift handover</b><span>Written from the jobs of the shift</span></div></a>
       <a href="#faults">${icon('repeat')}<div><b>Repeat faults</b><span>Rooms with the same trouble again</span></div></a>
       <a href="#" id="m-role">${icon('user')}<div><b>Switch role</b><span>See the app as housekeeper, maintenance, front desk or manager</span></div></a>
@@ -403,6 +404,7 @@ function viewAlongside() {
     <textarea id="alo-text" rows="7" placeholder="${esc(cur.ph)}" aria-label="${esc(cur.label)}">${esc(a.text)}</textarea>
     <div class="row" style="margin-top:10px"><button class="btn" id="alo-read">Read it</button><button class="btn ghost" id="alo-sample">Use an example</button></div>
     <p class="muted" style="font-size:13px">${esc(cur.real)}</p>
+    ${a.source === 'whatsapp' ? '<a class="card" href="#whatsapp" style="display:block;text-decoration:none;color:inherit;margin-top:8px"><b>Or link your hotel\'s WhatsApp instead</b><br><small>Read the work chats live, no exporting. Read-only to start.</small></a>' : ''}
     ${preview}${done}
     <h2>How it connects to what you have</h2>
     <div class="card"><ul class="plain">
@@ -413,7 +415,47 @@ function viewAlongside() {
     </ul></div>`;
 }
 
-const VIEWS = { alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
+// ---------------------------------------------------------------- Connect WhatsApp (linked device)
+const WA_GROUPS = [['housekeeping', 'Harbour Inn Housekeeping', 14], ['maintenance', 'Harbour Inn Maintenance', 6], ['staff', 'All staff chat (includes social chat)', 31]];
+function viewWhatsapp() {
+  const w = ui.wa;
+  const warn = `<div class="card warn-card"><h3 style="margin-top:0">Read this first</h3>
+    <ul class="plain">
+      <li>This links your WhatsApp the same way WhatsApp Web does. It is <b>not WhatsApp's official business connection</b>, and WhatsApp's rules do not formally allow it.</li>
+      <li>WhatsApp can limit or ban a number it does not like. <b>Use a dedicated hotel number</b>, not your personal one.</li>
+      <li>HotelDesk only <b>reads</b> at first. It sends nothing unless you switch sending on and approve each message yourself.</li>
+      <li>You can unlink any time, in HotelDesk or in WhatsApp (Settings, Linked devices). Your session is wiped when you do.</li>
+      <li>Prefer not to? The export, photo and official-connection routes still work. Nothing here is required.</li>
+    </ul></div>`;
+  let body;
+  if (w.step === 'intro') {
+    body = `${warn}
+      <label class="check"><input type="checkbox" id="wa-sure" ${w.sure ? 'checked' : ''}> <span>I am the manager of this hotel and I understand the above.</span></label>
+      <button class="btn block" id="wa-start" ${w.sure ? '' : 'disabled'} style="margin-top:12px">Show me the code to scan</button>`;
+  } else if (w.step === 'qr') {
+    body = `<div class="card" style="text-align:center">
+      <div class="qr-ph" aria-label="Example only">Example only<br><small>In your hotel's real setup, your own code appears here.</small></div>
+      <ol style="text-align:left;margin:14px 0 0;padding-left:20px">
+        <li>On the hotel's phone open WhatsApp.</li><li>Settings, then Linked devices.</li><li>Tap Link a device and scan the code.</li>
+      </ol></div>
+      <p class="muted" style="font-size:13px">Preview only: no real WhatsApp is connected from this demo page, and nothing leaves your device.</p>
+      <button class="btn block ghost" id="wa-fake-scan">Pretend I scanned it</button>`;
+  } else {
+    body = `<div class="card"><div class="spread"><div><h3 style="margin:0">Connected (example)</h3><small>Read-only. Sending is off.</small></div><span class="badge clean">Linked</span></div></div>
+      <h2>Which chats may HotelDesk read?</h2>
+      <p class="muted" style="font-size:14px;margin-top:0">Pick only the ones about work. Nothing else is read. Private chats are never read.</p>
+      ${WA_GROUPS.map(([k, name, n]) => `<label class="check card" style="display:flex;margin-top:8px"><input type="checkbox" data-wapick="${k}" ${w.picked[k] ? 'checked' : ''}> <span><b>${esc(name)}</b><br><small>${n} members</small></span></label>`).join('')}
+      <button class="btn block" id="wa-listen" style="margin-top:12px">Start reading these chats</button>
+      ${w.result ? `<div class="card fade-in" style="margin-top:12px;border-color:var(--teal)"><div class="label">Reading started</div><p style="margin:0">Example messages from the chosen chats were read: <b>${w.result.created.length}</b> jobs, <b>${w.result.closed.length}</b> closed, <b>${w.result.rooms.length}</b> room statuses, ${w.result.review.length} to check. <a href="#tickets">See the jobs</a></p></div>` : ''}
+      <h2>Sending</h2>
+      <div class="card"><div class="spread"><div><b>Off</b><br><small>HotelDesk drafts messages in the Outbox. Even when you turn sending on later, only a message you approve goes out, to people who already write to this number, a few at a time, never at night.</small></div></div></div>
+      <button class="btn block ghost" id="wa-unlink" style="margin-top:12px">Unlink WhatsApp</button>`;
+  }
+  return `<h1>Connect WhatsApp</h1>
+    <p class="muted">Keep using the WhatsApp your team already uses. HotelDesk joins it as a linked device and reads the work chats you choose.</p>${body}`;
+}
+
+const VIEWS = { whatsapp: viewWhatsapp, alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
 
 function render() {
   const route = (location.hash.slice(1) || 'home').split('?')[0];
@@ -462,6 +504,8 @@ view.addEventListener('submit', async (e) => {
 });
 
 view.addEventListener('change', async (e) => {
+  if (e.target.id === 'wa-sure') { ui.wa.sure = e.target.checked; return render(); }
+  if (e.target.dataset?.wapick) { ui.wa.picked[e.target.dataset.wapick] = e.target.checked; return; }
   const sel = e.target.closest('[data-assign]');
   if (sel && sel.value) {
     try {
@@ -481,6 +525,14 @@ view.addEventListener('click', async (e) => {
   const t = e.target;
   const q = (sel) => t.closest(sel);
   let b;
+  if (q('#wa-start')) { ui.wa.step = 'qr'; return render(); }
+  if (q('#wa-fake-scan')) { ui.wa.step = 'connected'; return render(); }
+  if (q('#wa-unlink')) { ui.wa = { step: 'intro', sure: false, picked: { housekeeping: true, maintenance: true, staff: false }, result: null }; toast('Unlinked. Session wiped.'); return render(); }
+  if (q('#wa-listen')) {
+    ui.wa.result = await listenIn(W, parseChatExport(sampleChat(new Date())), { by: me().id });
+    commit();
+    return;
+  }
   if ((b = q('[data-asrc]'))) { ui.alo = { source: b.dataset.asrc, text: '', items: null, result: null }; return render(); }
   if (q('#alo-sample')) {
     const k = ui.alo.source;
