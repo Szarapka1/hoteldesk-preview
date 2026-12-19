@@ -18,5 +18,5 @@ const view = document.getElementById('view');
     return;
   }
   try { sessionStorage.setItem('turndown-share', JSON.stringify({ text: s.text, attachments: s.attachments })); } catch { /* private mode */ }
-  location.replace('app.html#create/import');
+  location.replace('app.html#new/import');
 })();

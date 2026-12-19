@@ -6,7 +6,7 @@ import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.j
 import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js';
 import { parseDeadline } from './deadline.js';
 import { isSafetyCritical } from './policy.js';
-import { pickInDepartment, ticketById, staffById } from './conversation.js';
+import { pickInDepartment, ticketById, staffById, takeTicketNo, markRecurring } from './conversation.js';
 import { createTicket, transition, ACTIVE_STATES } from './tickets.js';
 import { createDraft, approve } from './outbox.js';
 
@@ -59,7 +59,8 @@ export function assignmentMessage(d, person, s) {
 
 // The manager approved the ticket, the person and the exact message. Creates the ticket and an APPROVED draft
 // (approved = cleared to be sent by hand; Turndown does not deliver it).
-export function confirmDraft(s, d, { by, at = new Date(), assignee, message, priority, deadline } = {}) {
+// withMessage false = "Save ticket": the ticket (and the person) only, no message at all.
+export function confirmDraft(s, d, { by, at = new Date(), assignee, message, priority, deadline, task, withMessage = true, photo = null } = {}) {
   if (!by) throw new Error('a manager must approve');
   if (!d?.ok) throw new Error('nothing to create');
   const id = 't' + (++s.seq).toString(36);
@@ -69,13 +70,19 @@ export function confirmDraft(s, d, { by, at = new Date(), assignee, message, pri
     department: d.department, category: d.category, priority: priority || d.priority, safety: d.safety, deadline: deadline !== undefined ? deadline : d.deadline,
     reporter: by, reporterName: (s.users.find((u) => u.id === by) || {}).name || 'Manager', source: 'manager', chat: null,
     messageIds: [], photos: [], duplicates: [], suggestions: [], recurring: null, conflict: null,
+    no: takeTicketNo(s), task: (task || d.task || d.title.replace(/, [^,]+$/, '')).trim(),
   };
+  if (photo) t.photos.push({ messageId: null, by, byName: t.reporterName, at: iso(at), purpose: 'report', name: String(photo).slice(0, 60) });
   t.events[0] = { ...t.events[0], auto: false, note: 'created by a manager in Turndown' };
   s.tickets.push(t);
   s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: iso(at), actor: by, auto: false, action: 'created', ticketId: t.id, messageId: null, detail: t.title });
   const who = assignee === undefined ? d.suggested?.staffId : assignee;
   let draft = null;
-  if (who) {
+  if (who && !withMessage) {
+    t = transition(t, 'assigned', { by, at, assignee: who, note: 'assigned by a manager (no message)' });
+    s.tickets[s.tickets.findIndex((x) => x.id === t.id)] = t;
+    s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: iso(at), actor: by, auto: false, action: 'assigned', ticketId: t.id, messageId: null, detail: staffById(s, who)?.name || who });
+  } else if (who) {
     t = transition(t, 'assigned', { by, at, assignee: who, note: 'assigned by a manager' });
     s.tickets[s.tickets.findIndex((x) => x.id === t.id)] = t;
     s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: iso(at), actor: by, auto: false, action: 'assigned', ticketId: t.id, messageId: null, detail: staffById(s, who)?.name || who });
@@ -85,6 +92,7 @@ export function confirmDraft(s, d, { by, at = new Date(), assignee, message, pri
     s.outbox.push(draft);
     s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: iso(at), actor: by, auto: false, action: 'approved_message', ticketId: t.id, messageId: null, detail: 'to ' + (person?.name || '') + ' (send by hand)' });
   }
+  if (t.room) markRecurring(s, t.id, at);
   return { ticket: ticketById(s, t.id), draft };
 }
 

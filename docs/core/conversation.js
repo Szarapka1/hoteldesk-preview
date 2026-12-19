@@ -29,12 +29,38 @@ export const CONTEXT_LIMIT = 30; // message ids remembered per chat
 const iso = (d) => new Date(d).toISOString();
 
 // ------------------------------------------------------------------ state
-export function createHotel({ hotelId, name = 'Hotel', staff = [], rooms = [], areas = COMMON_AREAS, policy = defaultPolicy(), users = [], connections = [] } = {}) {
+export function createHotel({ hotelId, name = 'Hotel', staff = [], rooms = [], areas = COMMON_AREAS, policy = defaultPolicy(), users = [], connections = [], firstTicketNo = 1001 } = {}) {
   if (!hotelId) throw new Error('a hotel needs an id');
   return {
     hotelId, name, staff, rooms, areas, policy, users, connections,
-    tickets: [], messages: {}, recent: {}, attention: [], audit: [], outbox: [], seq: 0,
+    tickets: [], messages: {}, recent: {}, attention: [], audit: [], outbox: [], seq: 0, nextNo: firstTicketNo,
   };
+}
+
+// The number people say out loud: "ticket #1042". One sequence per hotel.
+export function takeTicketNo(s) {
+  if (!Number.isFinite(s.nextNo)) s.nextNo = 1001 + s.tickets.length;
+  return s.nextNo++;
+}
+
+// A short task name a manager can scan ("Leaking tap"), taken from an English message when it is short and clear.
+// Otherwise the fault type in English ("Hot water fault"), so every language reads the same on the board.
+const TASK_FILLER = /^(the|a|an|our|my|please|pls|hi|hello|urgent|guest says|guest in|guest|wants|needs|would like|asks for|says)\s+/i;
+export function taskName(text, { language = 'en', location = null, areas = COMMON_AREAS, fallback = '' } = {}) {
+  let x = String(text || '').split(/[\n.!?]/)[0];
+  if (language === 'en' && x) {
+    x = x.replace(/\b(room|rm|in room|in)\s*#?\s*\d+\b/gi, ' ').replace(/^\s*\d+\s+/, ' ');
+    if (location?.kind === 'area') {
+      const a = areas.find((y) => y.id === location.id);
+      for (const w of [a?.label, ...(a?.words || [])].filter(Boolean).sort((p, q) => q.length - p.length)) x = x.replace(new RegExp(`\\b(in the |at the |in |at |the )?${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), ' ');
+    }
+    x = x.replace(/[:,;]+/g, ' ').replace(/\s+/g, ' ').trim();
+    for (let i = 0; i < 3; i++) x = x.replace(TASK_FILLER, '');
+    x = x.replace(/\s+(please|pls|asap|thanks|thank you)$/i, '').trim();
+    const words = x.split(' ').filter(Boolean);
+    if (words.length >= 1 && words.length <= 6 && /[a-z]/i.test(x)) return x[0].toUpperCase() + x.slice(1);
+  }
+  return fallback;
 }
 
 const nextId = (s, p) => `${p}${(++s.seq).toString(36)}`;
@@ -96,7 +122,7 @@ function link(s, t, messageId) {
 const W = (list) => list.map((p) => normalise(p));
 const ACCEPT = W(['on it', 'on my way', 'omw', 'going now', 'heading there', 'heading up', 'i ll go', 'ill go', 'will do', 'voy', 'ya voy', 'voy ahora', 'en camino', 'j y vais', 'j arrive', 'je monte', 'estou indo', 'vou ja', 'a caminho', 'bin unterwegs', 'ich gehe hin', 'vado', 'arrivo', 'ci vado', 'sto andando']);
 const VOLUNTEER = W(['i can take', 'i ll take', 'ill take', 'i can do', 'i can fix', 'i ll do', 'ill do it', 'i can cover', 'leave it to me', 'i got it', 'i ve got it', 'i ll handle', 'i can handle', 'let me take', 'yo lo hago', 'lo hago yo', 'me encargo', 'yo me encargo', 'yo puedo', 'puedo hacerlo', 'je m en occupe', 'je peux le faire', 'je prends', 'je le fais', 'eu faco', 'eu posso', 'deixa comigo', 'eu cuido', 'ich mach das', 'ich mache das', 'ich ubernehme', 'ich kann das', 'lo faccio io', 'ci penso io', 'posso farlo io', 'me ne occupo']);
-const PROGRESS = W(['working on it', 'started', 'starting', 'in progress', 'waiting for', 'waiting on', 'need a part', 'need parts', 'part ordered', 'ordered', 'halfway', 'almost done', 'nearly done', 'still working', 'trabajando', 'empece', 'empezando', 'esperando', 'falta una pieza', 'pieza pedida', 'casi listo', 'j y travaille', 'en cours', 'j attends', 'commence', 'presque fini', 'trabalhando', 'comecei', 'aguardando', 'quase pronto', 'arbeite dran', 'angefangen', 'warte auf', 'teil bestellt', 'fast fertig', 'ci sto lavorando', 'iniziato', 'in corso', 'aspetto', 'pezzo ordinato', 'quasi finito']);
+const PROGRESS = W(['checking now', 'checking it now', 'checking it', 'looking at it', 'having a look', 'working on it', 'started', 'starting', 'in progress', 'waiting for', 'waiting on', 'need a part', 'need parts', 'part ordered', 'ordered', 'halfway', 'almost done', 'nearly done', 'still working', 'trabajando', 'empece', 'empezando', 'esperando', 'falta una pieza', 'pieza pedida', 'casi listo', 'j y travaille', 'en cours', 'j attends', 'commence', 'presque fini', 'trabalhando', 'comecei', 'aguardando', 'quase pronto', 'arbeite dran', 'angefangen', 'warte auf', 'teil bestellt', 'fast fertig', 'ci sto lavorando', 'iniziato', 'in corso', 'aspetto', 'pezzo ordinato', 'quasi finito']);
 const DONE = W(['done', 'fixed', 'finished', 'sorted', 'all good', 'all working', 'completed', 'repaired', 'working now', 'works now', 'working again', 'resolved', 'listo', 'lista', 'hecho', 'arreglado', 'arreglada', 'terminado', 'terminada', 'reparado', 'reparada', 'fini', 'termine', 'repare', 'reparee', 'c est fait', 'pronto', 'feito', 'consertado', 'consertada', 'resolvido', 'fertig', 'erledigt', 'repariert', 'behoben', 'fatto', 'finito', 'riparato', 'riparata', 'sistemato', 'risolto']);
 const COMPLETED_VERBS = W(['replaced', 'changed', 'swapped', 'tightened', 'unblocked', 'installed', 'reset', 'resealed', 'cambie', 'cambiado', 'reemplace', 'reemplazado', 'arregle', 'destape', 'change', 'remplace', 'remplacee', 'resserre', 'debouche', 'troquei', 'trocado', 'substitui', 'consertei', 'apertei', 'desentupi', 'gewechselt', 'ersetzt', 'ausgetauscht', 'festgezogen', 'cambiato', 'sostituito', 'stretto', 'sturato']);
 const CLEAN_WORDS = W(['clean', 'cleaned', 'limpia', 'limpio', 'limpiada', 'propre', 'nettoyee', 'limpo', 'limpa', 'sauber', 'gereinigt', 'pulita', 'pulito', 'ready', 'lista', 'listo', 'prete', 'pronto', 'pronta', 'inspected', 'dnd']);
@@ -221,6 +247,7 @@ function newTicket(s, { parsed, loc, msg, sender, at, source }) {
     department,
     category: parsed.category === 'room_status' ? 'other' : parsed.category,
     title: makeTitle(parsed, loc, s.areas),
+    no: takeTicketNo(s),
     priority: safety ? 'urgent' : parsed.priority,
     safety,
     deadline: parseDeadline(parsed.text, at)?.toISOString() || null,
@@ -235,6 +262,7 @@ function newTicket(s, { parsed, loc, msg, sender, at, source }) {
     recurring: null,
     conflict: null,
   };
+  t.task = taskName(parsed.text, { language: parsed.language, location: loc, areas: s.areas, fallback: t.title.replace(/, [^,]+$/, '') });
   t.events[0] = { ...t.events[0], auto: true, messageId: msg.id, note: `from ${t.reporterName || 'someone'} in ${msg.chat || 'the chat'}` };
   putTicket(s, t);
   audit(s, { at, action: 'created', ticketId: t.id, messageId: msg.id, detail: t.title });
@@ -256,6 +284,11 @@ function assignNew(s, t, at, msg) {
     attend(s, { type: 'unassigned', key: `unassigned|${t.id}`, at, ticketId: t.id, messageId: msg.id, title: `Who should take this? ${t.title}`, detail: pick.reason, options: ['assign'] });
   }
   return { ticket: t, pick };
+}
+
+export function markRecurring(s, ticketId, at = new Date()) {
+  const t = ticketById(s, ticketId);
+  return t ? checkRecurring(s, t, at, { id: null }) : null;
 }
 
 function checkRecurring(s, t, at, msg) {
@@ -549,6 +582,20 @@ export function signOff(s, ticketId, { by, at = new Date(), note = 'signed off b
   return next;
 }
 
+// The manager closes a job themselves (they saw it done, or it is no longer needed as a job). A person, never Nudge.
+// An unassigned job needs someone first: completing it in their name would invent who did the work.
+export function managerComplete(s, ticketId, { by, at = new Date(), note = 'completed by a manager' } = {}) {
+  if (!by || by === NUDGE) throw new Error('completing needs a person');
+  let t = ticketById(s, ticketId);
+  if (!t) throw new Error('no such ticket');
+  if (t.state === 'open') throw new Error('assign it first: nobody has this job');
+  if (!isActive(t)) throw new Error('this job is not open');
+  t = move(s, t, 'done', { at, by, note, action: 'completed' });
+  t = signOffTicket(s, t, { at, by, note: 'signed off by a manager' });
+  for (const a of s.attention) if (a.status === 'open' && a.ticketId === ticketId && ['safety_signoff', 'unassigned', 'overdue', 'escalation', 'suggestion'].includes(a.type)) close(s, a, by, at, 'completed by a manager');
+  return ticketById(s, ticketId);
+}
+
 export function reopen(s, ticketId, { by, at = new Date(), note = 'reopened by a manager' } = {}) {
   const t = ticketById(s, ticketId);
   if (!['done', 'verified'].includes(t.state)) throw new Error('only completed jobs can be reopened');
@@ -694,7 +741,7 @@ export function locationHistory(s, loc) {
     completed: all.filter((t) => ['done', 'verified'].includes(t.state)),
     photos: all.flatMap((t) => t.photos.map((p) => ({ ...p, ticketId: t.id, title: t.title }))).sort((a, b) => b.at.localeCompare(a.at)),
     staff: [...new Set(all.flatMap((t) => [t.assignee, t.reporter]).filter(Boolean))],
-    recurring: all.filter((t) => t.recurring).map((t) => t.recurring),
+    recurring: all.filter((t) => t.recurring).map((t) => ({ ...t.recurring, category: t.category, ticketId: t.id })),
   };
 }
 

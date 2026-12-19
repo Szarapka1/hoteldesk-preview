@@ -22,9 +22,10 @@ export const COMMON_AREAS = [
 
 const ROOM_WORD = /(?:^| )(?:room|rooms|rm|habitacion|hab|cuarto|chambre|quarto|zimmer|camera|stanza|suite|unit)(?: #)? \d/;
 
-export function extractArea(text) {
+// A hotel's own areas (Settings) are recognised too: their words are normalised the same way.
+export function extractArea(text, areas = COMMON_AREAS) {
   const norm = ' ' + normalise(text) + ' ';
-  for (const a of COMMON_AREAS) if (a.words.some((w) => norm.includes(' ' + w + ' '))) return a.id;
+  for (const a of areas) if ((a.words || [a.label]).some((w) => norm.includes(' ' + normalise(w) + ' '))) return a.id;
   return null;
 }
 
@@ -32,7 +33,7 @@ export function extractArea(text) {
 // A named area wins over a bare number ("pool gate before 10am", "corridor floor 3"); "room 14" always wins.
 export function extractLocation(text, { rooms = null, areas = COMMON_AREAS } = {}) {
   const norm = normalise(text);
-  const area = extractArea(text);
+  const area = extractArea(text, areas);
   const room = extractRoom(text);
   const explicitRoom = ROOM_WORD.test(' ' + norm) || /(?:^| )# \d/.test(norm);
   if (room && (explicitRoom || !area)) {

@@ -1,21 +1,22 @@
-// Turndown manager app. Five pages: Live Board, Create Ticket, Rooms, Handover, Settings.
-// For the manager and the people the manager authorises. Staff never use it: they talk in their WhatsApp group.
+// Turndown manager app: Board, Rooms, Handover, Settings, and New ticket (reached by its button).
+// For the manager and the people the manager authorises. Staff never use it: they talk in their WhatsApp chat.
 // In this preview it runs on a clearly labelled DEMO hotel kept in this browser. Nothing is ever sent.
 import * as store from './store.js';
 import { icon, logoMark } from './icons.js';
+import { demoPhoto } from './art.js';
 import {
-  ctx, esc, $, ago, hhmm, dayTime, me, signedInUser, staff, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
-  badgesFor, photoThumb, emptyState, STATE_LABEL, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS, CATEGORY_LABELS,
+  ctx, esc, $, ago, hhmm, dayTime, me, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
+  photoThumb, thumb, emptyState, STATE_LABEL, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS, CATEGORY_LABELS,
+  isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate,
 } from './shell.js';
-import { viewSettings, settingsClick, settingsChange } from './settings.js';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js';
 import {
-  ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, resolveAttention, relevantMessages,
+  ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention, relevantMessages,
   locationHistory, openAttention, ticketById,
 } from '../core/conversation.js';
 import { monitor, isOverdue, dueAt } from '../core/monitor.js';
-import { draftFromManager, confirmDraft, assignmentMessage } from '../core/create.js';
+import { draftFromManager, confirmDraft } from '../core/create.js';
 import { prepareHandover } from '../core/handover.js';
-import { ACTIVE_STATES } from '../core/tickets.js';
 import { handSendLinks } from '../core/channels.js';
 import { createDraft, approve } from '../core/outbox.js';
 import { parseChatExport, readList, readEmail } from '../core/ingest.js';
@@ -26,322 +27,533 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 
 const view = $('#view');
 const ui = ctx.ui;
-Object.assign(ui, { q: '', dept: 'all', status: 'active', panel: null, create: { text: '', draft: null, result: null }, createMode: 'type', imp: { source: 'whatsapp', text: '', items: null, result: null }, shift: null, hoText: null, hoShift: null, editing: null });
-const isActive = (t) => ACTIVE_STATES.has(t.state);
+Object.assign(ui, {
+  q: '', dept: 'all', tab: 'open', sel: null, reassign: null, editing: null, sheet: null,
+  roomFilter: 'all', room: null,
+  shift: null, hoDate: null, hoText: null, hoKey: null, hoEdit: false,
+  nt: null, imp: { source: 'whatsapp', text: '', items: null, result: null },
+});
 const S = () => ctx.S;
-function commit() { store.save(); }
+const commit = () => store.save();
 
 // ---------------------------------------------------------------- chrome
-const PAGES = [
-  ['board', 'Live Board', 'Board', 'board'],
-  ['create', 'Create Ticket', 'Create', 'plus'],
-  ['rooms', 'Rooms', 'Rooms', 'rooms'],
-  ['handover', 'Handover', 'Handover', 'handover'],
-  ['settings', 'Settings', 'Settings', 'gear'],
-];
+const TABS = [['board', 'Board', 'board'], ['rooms', 'Rooms', 'rooms'], ['handover', 'Handover', 'handover'], ['settings', 'Settings', 'gear']];
 function route() {
-  const h = (location.hash.slice(1) || 'board').split('?')[0];
-  const [page, sub] = h.split('/');
-  return { page: PAGES.some((p) => p[0] === page) ? page : 'board', sub: sub || null };
+  const raw = location.hash.slice(1) || 'board';
+  const [path, query] = raw.split('?');
+  const [page, sub] = path.split('/');
+  const q = new URLSearchParams(query || '');
+  if (page === 'needs') return { page: 'board', sub: null, q, needs: true };
+  const ok = page === 'new' || TABS.some((p) => p[0] === page);
+  return { page: ok ? page : 'board', sub: sub || null, q };
 }
 function drawChrome(page) {
-  const n = openAttention(S()).length;
-  $('#nav').innerHTML = PAGES.map(([id, full, short, ic]) => `<a href="#${id}" class="${page === id ? 'on' : ''}" ${page === id ? 'aria-current="page"' : ''}>${icon(ic)}<span class="full">${full}</span><span class="short">${short}</span>${id === 'board' && n ? `<span class="dot" aria-label="${n} need attention">${n}</span>` : ''}</a>`).join('');
+  const n = waitingCount() + checkingItems(S()).length;
+  $('#nav').innerHTML = TABS.map(([id, label, ic]) => `<a href="#${id}" class="${page === id ? 'on' : ''}" ${page === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span>${id === 'board' && n ? `<span class="count" aria-label="${n} need you">${n}</span>` : ''}</a>`).join('');
+  $('#newbtn').classList.toggle('on', page === 'new');
   const u = signedInUser();
   const name = u?.name || me().name;
-  $('#who').innerHTML = `<span class="avatar" style="background:#6d4a6b;width:30px;height:30px" aria-hidden="true">${esc(name.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span class="who-t"><b>${esc(name)}</b><small>${u ? 'Signed in · demo hotel' : 'Owner · demo'}</small></span>`;
-  $('#hotel').textContent = S().name;
+  $('#who').innerHTML = `<span class="avatar" style="background:var(--terra);width:32px;height:32px">${esc(name.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span class="who-t"><b>${esc(name)}</b><small>${esc(S().name)} · ${u ? 'signed in, demo' : 'demo'}</small></span>`;
 }
 
-// ---------------------------------------------------------------- LIVE BOARD
-const ATT_ORDER = ['connection', 'safety_signoff', 'conflict', 'escalation', 'uncertain', 'suggestion', 'unassigned', 'external_message', 'overdue'];
-const ATT_LABEL = { connection: 'Chat connection', safety_signoff: 'Safety sign-off', conflict: 'Conflicting updates', escalation: 'Escalated', uncertain: 'Uncertain update', suggestion: 'Suggestion to confirm', unassigned: 'Nobody assigned', external_message: 'Message to approve', overdue: 'Overdue' };
-const ATT_CLASS = { connection: 'urgent', safety_signoff: 'urgent', conflict: 'urgent', escalation: 'high', uncertain: 'high', suggestion: '', unassigned: 'high', external_message: '', overdue: 'high' };
-
-function counts() {
-  const s = S();
-  const start = new Date(); start.setHours(0, 0, 0, 0);
-  const active = s.tickets.filter(isActive);
-  return {
-    open: active.filter((t) => t.state !== 'in_progress').length,
-    progress: active.filter((t) => t.state === 'in_progress').length,
-    doneToday: s.tickets.filter((t) => ['done', 'verified'].includes(t.state) && t.doneAt && new Date(t.doneAt) >= start).length,
-    attention: openAttention(s).length,
-  };
-}
+// ---------------------------------------------------------------- BOARD
+const sinceMidnight = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const RECENT_DONE_MIN = 30;
+function waitingTickets() { const s = S(); return s.tickets.filter((t) => t.state !== 'verified' && t.state !== 'cancelled' && isWaiting(s, t)); }
+function waitingCount() { return waitingTickets().length + waitingItems(S()).filter((a) => !a.ticketId).length; }
 
 function nudgeLine(e) {
-  const t = e.ticketId ? ticketById(S(), e.ticketId) : null;
-  const m = e.messageId ? S().messages[e.messageId] : null;
-  const what = t ? t.title : e.detail;
-  const from = m ? ` from ${m.fromName.split(' ')[0]}'s message` : '';
+  const s = S();
+  const t = e.ticketId ? ticketById(s, e.ticketId) : null;
+  const what = t ? `${where(t)}` : e.detail;
   switch (e.action) {
-    case 'created': return `Opened a ticket${from}: ${what}`;
-    case 'assigned': return `Gave ${what} to ${e.detail.includes('on shift') && t ? actorName(t.assignee) : 'the team'}`;
-    case 'reassigned': return `Handed ${what} to a volunteer in the same team`;
-    case 'accepted': return `Recorded that ${what} was accepted`;
-    case 'in_progress': return `Marked ${what} in progress`;
-    case 'completed': return `Marked ${what} completed`;
-    case 'signed_off': return `Signed off routine work: ${what}`;
-    case 'recorded_in_history': return `Added ${what} to the ${e.detail} history`;
-    case 'duplicate_flagged': return `Kept one ticket for ${what} (another report folded in)`;
-    case 'recurring_fault': return `Warned: ${e.detail}`;
-    case 'photo_attached': return `Attached a photo to ${what}`;
-    case 'room_status': return `Updated ${e.detail.replace(/ -> /, ' to ').replace(/^(Room \d+): \w+ to/, '$1 to')}`;
-    case 'resolved_connection': return e.detail;
-    default:
-      if (e.action.startsWith('flagged_')) return `Flagged for you: ${e.detail}`;
-      return `${e.action.replace(/_/g, ' ')}: ${what}`;
+    case 'created': return `created ${t ? `ticket ${ticketNo(t)} for ${where(t)}` : 'a ticket'}`;
+    case 'assigned': return `gave ${what} to ${t ? first(actorName(t.assignee)) : 'the team'}`;
+    case 'reassigned': return `handed ${what} to a volunteer`;
+    case 'accepted': return `updated ${what} to Accepted`;
+    case 'in_progress': return `updated ${what} to In progress`;
+    case 'completed': return `updated ${what} to ${t?.state === 'done' ? 'Awaiting approval' : 'Done'}`;
+    case 'signed_off': return `updated ${what} to Done`;
+    case 'recorded_in_history': return `updated ${what} to Done`;
+    case 'duplicate_flagged': return `folded a repeat report into ${what}`;
+    case 'recurring_fault': return `flagged a recurring fault in ${what}`;
+    case 'photo_attached': return `logged a photo on ${what}`;
+    case 'room_status': return `updated ${e.detail.replace(/: \w+ -> /, ' to ')}`;
+    default: return e.action.startsWith('flagged_') ? `flagged ${e.detail}` : `${e.action.replace(/_/g, ' ')} ${what || ''}`;
   }
 }
 
+function filteredTickets() {
+  const s = S();
+  const now = Date.now();
+  const q = ui.q.trim().toLowerCase();
+  let list;
+  if (ui.tab === 'waiting') list = waitingTickets();
+  else if (ui.tab === 'done') list = s.tickets.filter((t) => t.state === 'verified');
+  else list = s.tickets.filter((t) => ACTIVE(t) || t.state === 'done' || (t.state === 'verified' && now - new Date(t.updatedAt) < RECENT_DONE_MIN * 60000));
+  if (ui.dept === 'unassigned') list = list.filter((t) => !t.assignee);
+  else if (ui.dept !== 'all') list = list.filter((t) => t.department === ui.dept);
+  if (q) list = list.filter((t) => [taskOf(t), t.title, where(t), ticketNo(t), actorName(t.assignee), t.text, ...t.messageIds.map((id) => s.messages[id]?.text || '')].join(' ').toLowerCase().includes(q));
+  const last = (t) => lastUpdate(s, t).at || t.updatedAt;
+  return [...list].sort((a, b) => last(b).localeCompare(last(a)));
+}
+
+function jobRow(t) {
+  const s = S();
+  const lu = lastUpdate(s, t);
+  return `<tr data-act="open-ticket" data-id="${t.id}" tabindex="0" class="${ui.sel === t.id ? 'sel' : ''}">
+    <td class="c-rt"><div class="rt"><b>${esc(where(t))}</b><span>${esc(taskOf(t))}</span> <span class="no">${ticketNo(t)}</span></div></td>
+    <td class="c-who">${t.assignee ? `<span class="who-cell">${avatar(t.assignee, 26)}${esc(first(actorName(t.assignee)))}</span>` : '<span class="muted">Unassigned</span>'}</td>
+    <td class="c-st"><div class="st-cell">${statusPill(s, t)}</div></td>
+    <td class="c-last"><div class="lastup">${lu.photo ? thumb(t.category) : ''}<div><div class="q">${lu.by ? '“' + esc(lu.text) + '”' : esc(lu.text)}</div><small>${lu.by ? esc(first(lu.by)) + ' · ' : ''}${ago(lu.at)}</small></div></div></td>
+  </tr>`;
+}
+
+function viewBoard() {
+  const s = S();
+  const open = s.tickets.filter(ACTIVE);
+  const waiting = waitingCount();
+  const checking = checkingItems(s);
+  const start = sinceMidnight();
+  const processed = Object.values(s.messages).filter((m) => new Date(m.at) >= start && m.ticketIds.length).length;
+  const autos = s.audit.filter((e) => e.auto && !e.action.startsWith('flagged_') && !e.action.startsWith('resolved_'));
+  const latest = autos[autos.length - 1];
+  const conn = openAttention(s).filter((a) => a.type === 'connection');
+  const list = filteredTickets();
+  if (isWide() && (!ui.sel || !ticketById(s, ui.sel))) ui.sel = (list.find((t) => t.state === 'in_progress' && t.photos.length) || list[0])?.id || null;
+  const sel = ui.sel ? ticketById(s, ui.sel) : null;
+  const depts = [['all', 'All departments'], ['housekeeping', 'Housekeeping'], ['maintenance', 'Maintenance'], ['front_desk', 'Front desk'], ['unassigned', 'Unassigned']];
+  const tab = (k, l, n) => `<button type="button" class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${ui.tab === k}">${l}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
+  return `
+  <div class="page-h"><div><h1>Live board</h1><p id="board-sub">${open.length} open · ${waiting} waiting for approval</p></div></div>
+  ${conn.map((a) => `<div class="note warn" role="alert">${icon('alert')} <b>${esc(a.title)}</b><br><small>${esc(a.detail)}</small> <button class="linkbtn" data-act="set-open" data-k="chat">Check the chat connection</button></div>`).join('')}
+  <section class="nudge-strip" aria-label="What Nudge did">
+    <span class="who"><span class="nudge-mark">${icon('spark')}</span>Nudge</span>
+    <span class="txt">${processed} update${processed === 1 ? '' : 's'} processed today · ${checking.length} issue${checking.length === 1 ? '' : 's'} need${checking.length === 1 ? 's' : ''} checking${waiting ? ` · ${waiting} waiting for you` : ''}</span>
+    ${latest ? `<span class="just">${icon('check')} ${Date.now() - new Date(latest.at) < 120000 ? 'Just now' : ago(latest.at)}: ${esc(nudgeLine(latest))}</span>` : ''}
+    <button class="btn small forest" type="button" data-act="needs">Review</button>
+  </section>
+  <div class="split">
+    <div>
+      <div class="board-tools">
+        <div class="tabs-row" role="group" aria-label="Show">${tab('open', 'Open', open.length)}${tab('waiting', 'Waiting', waitingTickets().length)}${tab('done', 'Done')}</div>
+        <div class="filters">
+          <label class="sr" for="dept">Department</label><select id="dept">${depts.map(([k, l]) => `<option value="${k}" ${ui.dept === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <label class="search">${icon('search')}<span class="sr">Search tickets</span><input type="search" id="q" placeholder="Search room, task, person" value="${esc(ui.q)}"></label>
+        </div>
+      </div>
+      ${list.length ? `<table class="jobs"><thead><tr><th>Room &amp; task</th><th>Assigned to</th><th>Status</th><th>Last chat update</th></tr></thead><tbody>${list.map(jobRow).join('')}</tbody></table>` : emptyState('Nothing here.')}
+    </div>
+    <aside class="side card" id="side" aria-label="Ticket">${sel ? ticketPanel(sel) : emptyState('Choose a ticket to see its chat and timeline.')}</aside>
+  </div>`;
+}
+
+// ---------------------------------------------------------------- the ticket panel (side panel on desktop, bottom sheet on phones)
+function timelineFor(t) {
+  const s = S();
+  const items = [];
+  const who = (by) => (by === 'nudge' ? 'Nudge' : actorName(by));
+  for (const e of t.events) {
+    const auto = e.by === 'nudge' || e.auto;
+    const m = e.messageId ? s.messages[e.messageId] : null;
+    let title = '';
+    let sub = '';
+    if (e.type === 'created') { title = auto || t.source !== 'manager' ? 'Nudge created ticket' : 'Manager created ticket'; sub = auto && m ? `From ${first(m.fromName)}'s message in the staff chat` : t.source === 'manager' ? `${actorName(e.by)} in Turndown` : ''; }
+    else if (e.type === 'photo') { title = /completion/i.test(e.note || '') ? 'Worker replied with photo' : 'Photo logged as evidence'; sub = m ? `${first(m.fromName)}${m.text ? ': “' + m.text + '”' : ''}` : ''; }
+    else if (e.type === 'state') {
+      const to = { assigned: `Assigned to ${first(actorName(e.assignee))}`, accepted: 'Status set to Accepted', in_progress: 'Status set to In progress, work acknowledged', done: 'Status set to Completed', verified: 'Signed off', open: 'Back to unassigned', cancelled: 'Cancelled' }[e.to] || e.to;
+      title = auto ? 'Nudge updated ticket' : `${who(e.by)} updated ticket`;
+      sub = to + (m && m.text && e.to !== 'assigned' ? ` (“${m.text}”)` : '');
+      if (!auto && e.to === 'assigned') { title = `${who(e.by)} assigned ${first(actorName(e.assignee))}`; sub = ''; }
+    } else if (e.type === 'reassigned') { title = auto ? 'Nudge reassigned ticket' : `${who(e.by)} reassigned ticket`; sub = `To ${actorName(e.assignee)}${e.reassignment === 'confirmed' ? ', a volunteer in the same team' : ''}`; }
+    else if (e.type === 'recorded') { title = 'Recorded in room history'; }
+    else if (e.type === 'duplicate') { title = 'Same issue reported again'; sub = e.note || ''; }
+    else if (e.type === 'conflict') { title = 'Conflicting update'; sub = e.note || ''; }
+    else if (e.type === 'suggestion') { title = 'Suggested reassignment'; sub = e.note || ''; }
+    else if (e.type === 'recurring') { title = 'Recurring fault flagged'; sub = e.note || ''; }
+    else if (e.type === 'corrected') { title = `${who(e.by)} corrected the ticket`; sub = e.note || ''; }
+    else if (e.type === 'progress' || e.type === 'note') { title = auto ? 'Nudge logged an update' : `${who(e.by)} added a note`; sub = e.note || ''; }
+    else { title = e.type; sub = e.note || ''; }
+    items.push({ at: e.at, title, sub, cls: auto ? 'nudge' : e.by && String(e.by).startsWith('u') ? 'mgr' : '' });
+  }
+  for (const d of s.outbox.filter((x) => x.ticketId === t.id)) {
+    if (d.by === 'nudge') items.push({ at: d.createdAt, title: 'Nudge drafted a message', sub: `To ${d.toName}: waiting for your approval`, cls: 'nudge' });
+    if (d.approvedAt) items.push({ at: d.approvedAt, title: 'Outgoing message approved', sub: `To ${d.toName}. Not sent by Turndown in this preview: send it by hand.`, cls: 'mgr' });
+  }
+  items.sort((a, b) => a.at.localeCompare(b.at) || 0);
+  return items.map((x) => `<li class="${x.cls}"><span class="t">${hhmm(x.at)}</span><b>${esc(x.title)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</li>`).join('');
+}
+
+function ticketPanel(t) {
+  const s = S();
+  const lu = lastUpdate(s, t);
+  const lastMsg = lu.msg;
+  const sender = lastMsg?.from ? s.staff.find((x) => x.id === lastMsg.from) : null;
+  const photo = t.photos[t.photos.length - 1];
+  const drafts = s.outbox.filter((m) => m.ticketId === t.id);
+  const att = openAttention(s).filter((a) => a.ticketId === t.id);
+  const editing = ui.editing === t.id;
+  const due = ACTIVE(t) ? dueAt(t, s.policy) : null;
+  const staffOpts = s.staff.filter((x) => x.department !== 'management').map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(DEPARTMENTS[x.department].label)}</option>`).join('');
+  const locOpts = [...s.rooms.map((r) => ['room:' + r.number, 'Room ' + r.number]), ...s.areas.map((a) => ['area:' + a.id, a.label])];
+  const cur = t.location ? `${t.location.kind}:${t.location.id}` : '';
+  const sel = (name, opts, val) => `<select data-fix="${name}" aria-label="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  let third;
+  if (t.state === 'done') third = `<button class="btn small" data-act="signoff" data-id="${t.id}">${icon('check')} Approve</button>`;
+  else if (t.state === 'verified') third = `<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>`;
+  else if (ACTIVE(t)) third = `<button class="btn small" data-act="complete" data-id="${t.id}" ${t.assignee ? '' : 'disabled title="Assign it first"'}>${icon('check')} Complete</button>`;
+  else third = '<span></span>';
+  const fromLine = lastMsg
+    ? `From: ${lastMsg.source === 'web' ? 'Staff report link' : lastMsg.source === 'import' ? 'Imported' : 'Authorised chat'} (${sender ? (sender.department === 'management' ? 'Manager' : 'Worker') : 'Sender'}, ${esc(first(lastMsg.fromName))})`
+    : `From: Turndown (${esc(t.reporterName || 'Manager')}, manager)`;
+  return `<div class="tp">
+    <div class="spread"><span class="no">Ticket ${ticketNo(t)}</span><span class="row tight">${statusPill(s, t)}</span></div>
+    <h2>${esc(where(t))} · ${esc(taskOf(t))}</h2>
+    <dl class="kv">
+      <dt>Assigned to</dt><dd>${t.assignee ? `<span class="who-cell">${avatar(t.assignee, 22)}${esc(actorName(t.assignee))}</span>` : 'Unassigned'}</dd>
+      <dt>Department</dt><dd>${t.department ? esc(DEPARTMENTS[t.department].label) : 'Not sure yet'}</dd>
+      <dt>${ACTIVE(t) ? 'Due' : 'Completed'}</dt><dd>${due ? `<span class="${due < new Date() ? 'late' : ''}">${dayTime(due)}</span>` : t.doneAt ? dayTime(t.doneAt) : '-'}</dd>
+    </dl>
+    ${photo ? `<figure class="photo-big">${demoPhoto(t.category, { label: false })}<span class="demo-tag">Demo photo</span><figcaption>${photo.purpose === 'completion' ? 'Completion photo' : 'Photo'} from ${esc(first(photo.byName || actorName(photo.by)))} · ${dayTime(photo.at)} · drawn demo photo</figcaption></figure>` : ''}
+    <div class="from">${icon('chat')} ${fromLine}</div>
+    ${lastMsg && (lastMsg.text || lastMsg.photo) ? `<div class="reply">${lastMsg.text ? esc(lastMsg.text) : `${icon('camera')} Photo`}<small>Latest reply · ${esc(lastMsg.fromName)} · ${ago(lastMsg.at)}${lastMsg.extract?.language && lastMsg.extract.language !== 'en' ? ' · ' + LANG_NAMES[lastMsg.extract.language] : ''}</small></div>` : ''}
+    ${t.recurring ? `<div class="insight">${icon('repeat')}<span><b>Recurring.</b> ${esc(t.recurring.advice)}</span></div>` : ''}
+    ${t.safety ? `<p class="note warn">${icon('shield')} Safety-critical. A person must check and sign it off. A photo is evidence, not proof the repair is safe.</p>` : ''}
+    ${att.length ? `<p class="note warn">${icon('alert')} ${esc(att[0].title)}</p>` : ''}
+    <div class="tp-acts">
+      <button class="btn small ghost" data-act="review" data-id="${t.id}">Review</button>
+      <button class="btn small ghost" data-act="reassign-toggle" data-id="${t.id}" ${ACTIVE(t) ? '' : 'disabled'}>${t.assignee ? 'Reassign' : 'Assign'}</button>
+      ${third}
+    </div>
+    ${ui.reassign === t.id && ACTIVE(t) ? `<label class="sr" for="re-${t.id}">Assign to</label><select id="re-${t.id}" data-reassign="${t.id}"><option value="">Choose a person…</option>${staffOpts}</select><small class="muted">Nothing is sent to them: tell them in the chat, or approve a message from New ticket.</small>` : ''}
+    ${editing ? `<div class="card flat fix"><h3>Correct what Nudge understood</h3>
+      <label>Task<input type="text" data-fix="task" value="${esc(taskOf(t))}"></label>
+      <label>Where ${sel('location', locOpts, cur)}</label>
+      <label>Department ${sel('department', [['', 'None'], ...Object.entries(DEPARTMENTS).map(([k, v]) => [k, v.label])], t.department || '')}</label>
+      <label>Priority ${sel('priority', Object.entries(PRIORITY_LABEL), t.priority)}</label>
+      <label class="check"><input type="checkbox" data-fix="safety" ${t.safety ? 'checked' : ''}> <span>Safety-critical (needs a person's sign-off)</span></label>
+      <button class="btn small" data-act="save-fix" data-id="${t.id}" style="margin-top:10px">Save correction</button><p class="muted small">What it was before is kept in the history.</p></div>` : ''}
+    <h3>Ticket timeline</h3><ul class="timeline">${timelineFor(t)}</ul>
+    ${drafts.length ? `<h3>Messages about it</h3>${drafts.map((d) => `<div class="card mini"><span class="pill ${d.state === 'approved' ? 'sand' : ''}">${{ draft: 'Waiting for approval', approved: 'Approved, not sent', rejected: 'Not sent' }[d.state] || d.state}</span><p style="margin:8px 0">${esc(d.body)}</p>${d.state === 'approved' && d.to ? `<small class="muted">Turndown sent nothing. Send it yourself:</small><div class="row" style="margin-top:6px">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : ''}</div>`).join('')}` : ''}
+    ${t.photos.length > 1 ? `<h3>All photos</h3><div class="photos">${t.photos.map((p) => photoThumb(p, t.category)).join('')}</div>` : ''}
+    <div class="tp-more">
+      <button class="btn small ghost" data-act="edit" data-id="${t.id}">${editing ? 'Close correction' : 'Correct'}</button>
+      ${['done', 'verified'].includes(t.state) && t.state === 'done' ? `<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>` : ''}
+      ${ACTIVE(t) ? `<button class="btn small ghost" data-act="cancel" data-id="${t.id}">Cancel ticket</button>` : ''}
+    </div>
+  </div>`;
+}
+function openTicket(id) {
+  const t = ticketById(S(), id);
+  if (!t) return;
+  ui.sel = id;
+  if (route().page !== 'board' || !isWide()) {
+    ui.sheet = { kind: 'ticket', id };
+    openSheet(ticketPanel(t), { label: `${where(t)} ${taskOf(t)}`, panel: true, kind: 'ticket' });
+  } else render();
+}
+
+// ---------------------------------------------------------------- NEEDS CHECKING (a drawer from Board and Handover)
+const ATT_LABEL = { connection: 'Chat connection', safety_signoff: 'Safety sign-off', conflict: 'Conflicting updates', escalation: 'Escalated', uncertain: 'Not sure', suggestion: 'Suggestion to confirm', unassigned: 'Nobody assigned', external_message: 'Message to approve', overdue: 'Overdue' };
+const ATT_TONE = { connection: 'bad', safety_signoff: 'terra', conflict: 'bad', escalation: 'terra', uncertain: 'peach', suggestion: 'sand', unassigned: 'peach', external_message: 'sand', overdue: 'peach' };
 function attentionCard(a) {
   const s = S();
   const t = a.ticketId ? ticketById(s, a.ticketId) : null;
   const m = a.messageId ? s.messages[a.messageId] : null;
   const draft = a.draftId ? s.outbox.find((x) => x.id === a.draftId) : null;
-  const staffOpts = (sel) => s.staff.filter((x) => x.department !== 'management').map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)} · ${esc(DEPARTMENTS[x.department]?.label || '')}</option>`).join('');
+  const staffOpts = (pick) => s.staff.filter((x) => x.department !== 'management').map((x) => `<option value="${x.id}" ${x.id === pick ? 'selected' : ''}>${esc(x.name)} · ${esc(DEPARTMENTS[x.department]?.label || '')}</option>`).join('');
   const cands = (a.candidates || []).map((id) => ticketById(s, id)).filter(Boolean);
-  const activeList = s.tickets.filter(isActive);
-  const pickList = cands.length ? cands : activeList;
+  const pickList = cands.length ? cands : s.tickets.filter(ACTIVE);
   const btn = (act, label, cls = 'small') => `<button class="btn ${cls}" type="button" data-act="att" data-att="${a.id}" data-choice="${act}">${label}</button>`;
   let body = '';
-  if (m) body += `<blockquote class="orig">${avatar(m.from, 22)}<span><b>${esc(m.fromName)}</b> <small>${dayTime(m.at)} · ${esc(m.chat)}</small><br>${m.text ? esc(m.text) : m.photo ? `${icon('camera')} Photo, no words` : m.voice ? `${icon('mic')} Voice note, ${m.voice.seconds || '?'} s` : ''}</span></blockquote>`;
+  if (m) body += `<blockquote class="orig">${avatar(m.from, 24)}<span><b>${esc(m.fromName)}</b> <small class="muted">${dayTime(m.at)}</small><br>${m.text ? esc(m.text) : m.photo ? `${icon('camera')} Photo, no words` : m.voice ? `${icon('mic')} Voice note, ${m.voice.seconds || '?'} s` : ''}</span></blockquote>`;
   if (a.detail && a.type !== 'external_message') body += `<p class="att-detail">${esc(a.detail)}</p>`;
   let acts = '';
   switch (a.type) {
     case 'external_message':
-      body += `<label class="sr" for="ed-${a.id}">Message</label><textarea id="ed-${a.id}" rows="3" data-editbody="${a.id}">${esc(draft?.body || a.detail)}</textarea><small class="muted">To ${esc(draft?.toName || '')} on WhatsApp. Turndown never sends it: once approved you tap to send it from your phone.</small>`;
+      body += `<label class="sr" for="ed-${a.id}">Message</label><textarea id="ed-${a.id}" rows="3" data-editbody="${a.id}">${esc(draft?.body || a.detail)}</textarea><small class="muted">To ${esc(draft?.toName || '')}. Turndown never sends it: once approved you send it yourself.</small>`;
       acts = btn('approve', `${icon('check')} Approve`) + btn('dismiss', "Don't send", 'small ghost');
       break;
-    case 'safety_signoff':
-      if (t?.photos.length) body += `<div class="photos">${t.photos.filter((p) => p.purpose === 'completion').map(photoThumb).join('')}</div>`;
-      acts = btn('signoff', `${icon('shield')} Checked, sign off`) + btn('reopen', 'Not right, reopen', 'small ghost');
-      break;
-    case 'conflict':
-      acts = btn('reopen', 'Reopen the job') + btn('keep', 'Keep it completed', 'small ghost');
-      break;
-    case 'suggestion':
-      acts = btn('confirm', `${icon('check')} Confirm`) + btn('decline', 'Decline', 'small ghost');
-      break;
-    case 'unassigned':
-      acts = `<label class="sr" for="as-${a.id}">Assign to</label><select id="as-${a.id}" data-assignpick="${a.id}">${staffOpts(a.suggest)}</select>` + btn('assign', 'Assign');
-      break;
+    case 'safety_signoff': acts = btn('signoff', `${icon('shield')} Checked, sign off`) + btn('reopen', 'Not right, reopen', 'small ghost'); break;
+    case 'conflict': acts = btn('reopen', 'Reopen the job') + btn('keep', 'Keep it completed', 'small ghost'); break;
+    case 'suggestion': acts = btn('confirm', `${icon('check')} Confirm`) + btn('decline', 'Decline', 'small ghost'); break;
+    case 'unassigned': acts = `<label class="sr" for="as-${a.id}">Assign to</label><select id="as-${a.id}" data-assignpick="${a.id}">${staffOpts(a.suggest)}</select>` + btn('assign', 'Assign'); break;
     case 'uncertain':
       if ((a.options || []).some((o) => o === 'attach' || o === 'complete') && pickList.length) {
-        acts += `<label class="sr" for="pk-${a.id}">Which job</label><select id="pk-${a.id}" data-jobpick="${a.id}">${pickList.map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join('')}</select>`;
+        acts += `<label class="sr" for="pk-${a.id}">Which job</label><select id="pk-${a.id}" data-jobpick="${a.id}">${pickList.map((x) => `<option value="${x.id}">${esc(where(x))} · ${esc(taskOf(x))}</option>`).join('')}</select>`;
         if (a.options.includes('attach')) acts += btn('attach', 'Attach to this job');
         if (a.options.includes('complete')) acts += btn('complete', 'Mark this job completed');
       }
       if ((a.options || []).includes('create')) acts += btn('create', 'Make it a ticket', 'small ghost');
       acts += btn('dismiss', 'Nothing to do', 'small ghost');
       break;
-    default:
-      acts = btn('ack', 'Got it', 'small ghost');
+    default: acts = btn('ack', 'Got it', 'small ghost');
   }
   if (t) acts += `<button class="btn small ghost" type="button" data-act="open-ticket" data-id="${t.id}">Open ticket</button>`;
-  return `<article class="att card" data-attcard="${a.id}">
-    <div class="spread"><span class="badge ${ATT_CLASS[a.type]}">${esc(ATT_LABEL[a.type] || a.type)}</span><small class="muted">${ago(a.at)}</small></div>
+  return `<article class="att card flat" data-attcard="${a.id}" data-type="${a.type}">
+    <div class="spread"><span class="pill ${ATT_TONE[a.type] || ''}">${esc(ATT_LABEL[a.type] || a.type)}</span><small class="muted">${ago(a.at)}</small></div>
     <h3>${esc(a.title)}</h3>${body}<div class="row acts">${acts}</div></article>`;
 }
-
-function jobRows(list) {
-  const now = new Date();
-  return list.map((t) => {
-    const due = isActive(t) ? dueAt(t, S().policy) : null;
-    return `<tr data-act="open-ticket" data-id="${t.id}" tabindex="0" class="pr-${t.priority}">
-      <td data-label="Where"><span class="loc">${esc(where(t))}</span></td>
-      <td data-label="Job"><b>${esc(t.title.replace(/, [^,]+$/, ''))}</b><div class="row tight">${badgesFor(t, { overdue: isOverdue(t, S().policy, now) })}</div></td>
-      <td data-label="Who">${t.assignee ? `<span class="row tight">${avatar(t.assignee, 22)}${esc(actorName(t.assignee))}</span>` : '<span class="muted">Nobody yet</span>'}</td>
-      <td data-label="Due">${due ? `<span class="${due < now ? 'late' : ''}">${dayTime(due)}</span>` : t.doneAt ? `Done ${dayTime(t.doneAt)}` : ''}</td>
-    </tr>`;
-  }).join('');
-}
-
-function filteredJobs() {
+function signoffCard(t) {
   const s = S();
-  const q = ui.q.trim().toLowerCase();
-  let list = s.tickets;
-  if (ui.status === 'active') list = list.filter(isActive);
-  if (ui.status === 'done') list = list.filter((t) => ['done', 'verified'].includes(t.state));
-  if (ui.dept === 'unassigned') list = list.filter((t) => !t.assignee && isActive(t));
-  else if (ui.dept !== 'all') list = list.filter((t) => t.department === ui.dept);
-  if (q) list = list.filter((t) => [t.title, where(t), actorName(t.assignee), t.text, ...t.messageIds.map((id) => s.messages[id]?.text || '')].join(' ').toLowerCase().includes(q));
-  const P = { urgent: 0, high: 1, normal: 2, low: 3 };
-  return ui.status === 'done'
-    ? [...list].sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''))
-    : [...list].sort((a, b) => (isActive(b) - isActive(a)) || (P[a.priority] - P[b.priority]) || b.createdAt.localeCompare(a.createdAt));
+  const lu = lastUpdate(s, t);
+  return `<article class="att card flat" data-signoff="${t.id}"><div class="spread"><span class="pill terra">Awaiting approval</span><small class="muted">${ago(t.doneAt || t.updatedAt)}</small></div>
+    <h3>${esc(where(t))} · ${esc(taskOf(t))} <span class="muted small">${ticketNo(t)}</span></h3>
+    ${lu.by ? `<blockquote class="orig">${avatar(lu.msg?.from, 24)}<span><b>${esc(lu.by)}</b><br>${esc(lu.text)}</span></blockquote>` : ''}
+    <p class="att-detail">Reported done. Your sign-off closes it and records it in the room history.</p>
+    <div class="row acts"><button class="btn small" data-act="signoff" data-id="${t.id}">${icon('check')} Approve &amp; close</button><button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button><button class="btn small ghost" data-act="open-ticket" data-id="${t.id}">Open ticket</button></div></article>`;
+}
+const ATT_ORDER = ['connection', 'safety_signoff', 'conflict', 'escalation', 'uncertain', 'suggestion', 'unassigned', 'external_message', 'overdue'];
+function needsDrawer() {
+  const s = S();
+  const focus = ui.sheet?.focus || null;
+  const byOrder = (a, b) => ATT_ORDER.indexOf(a.type) - ATT_ORDER.indexOf(b.type);
+  let wait = waitingItems(s).sort(byOrder);
+  let check = checkingItems(s).sort(byOrder);
+  let signoffs = awaitingSignoff(s);
+  if (focus) { wait = wait.filter((a) => a.ticketId === focus); check = check.filter((a) => a.ticketId === focus); signoffs = signoffs.filter((t) => t.id === focus); }
+  const nW = wait.length + signoffs.length;
+  return `<h2>Needs checking</h2><p class="muted">What Nudge would not decide by itself. Nothing here is sent to anyone.${focus ? ' <button class="linkbtn" data-act="needs">Show everything</button>' : ''}</p>
+    <section class="drawer-sec"><h3>${icon('check')} Waiting for your approval <span class="pill">${nW}</span></h3>${nW ? signoffs.map(signoffCard).join('') + wait.map(attentionCard).join('') : emptyState('Nothing waiting.')}</section>
+    <section class="drawer-sec"><h3>${icon('alert')} Needs checking <span class="pill">${check.length}</span></h3>${check.length ? check.map(attentionCard).join('') : emptyState('Nothing to check.')}</section>`;
+}
+function openNeeds(focus = null) {
+  ui.sheet = { kind: 'needs', focus };
+  openSheet(needsDrawer(), { label: 'Needs checking', panel: true, kind: 'needs' });
 }
 
-function viewBoard() {
+// ---------------------------------------------------------------- ROOMS
+function roomState(s, r) {
+  const open = s.tickets.filter((t) => t.room === r.number && (ACTIVE(t) || t.state === 'done'));
+  if (r.hk === 'out_of_service' || open.some((t) => t.department === 'maintenance' || t.conflict)) return 'attention';
+  if (r.hk === 'dirty') return 'cleaning';
+  return 'ready';
+}
+const ROOM_WORD = { ready: ['Ready', 'check'], cleaning: ['Cleaning', 'broom'], attention: ['Attention', 'wrench'] };
+function viewRooms() {
   const s = S();
-  const c = counts();
-  const att = openAttention(s).sort((a, b) => ATT_ORDER.indexOf(a.type) - ATT_ORDER.indexOf(b.type));
-  const conn = att.filter((a) => a.type === 'connection');
-  const auto = s.audit.filter((e) => e.auto && !e.action.startsWith('flagged_') && !e.action.startsWith('resolved_')).slice(-6).reverse();
-  const chat = Object.values(s.messages).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
-  const depts = [['all', 'All'], ['housekeeping', 'Housekeeping'], ['maintenance', 'Maintenance'], ['front_desk', 'Front desk'], ['kitchen', 'Kitchen'], ['unassigned', 'Unassigned']];
-  const list = filteredJobs();
-  return `
-    <div class="page-h"><div><h1>Live Board</h1><p class="muted">${esc(s.name)} · from the team's WhatsApp group, updated as they talk</p></div></div>
-    ${conn.map((a) => `<div class="banner warn" role="alert">${icon('alert')}<div><b>${esc(a.title)}</b><br><small>${esc(a.detail)}</small></div><a class="btn small ghost" href="#settings/connections">Check</a></div>`).join('')}
-    <div class="stats">
-      <button class="stat" type="button" data-act="filter" data-status="active"><b>${c.open}</b><span>Open</span></button>
-      <button class="stat" type="button" data-act="filter" data-status="active"><b>${c.progress}</b><span>In progress</span></button>
-      <button class="stat" type="button" data-act="filter" data-status="done"><b>${c.doneToday}</b><span>Completed today</span></button>
-      <a class="stat ${c.attention ? 'alert' : ''}" href="#needs"><b>${c.attention}</b><span>Needs attention</span></a>
-    </div>
-    <section class="nudge-strip" aria-label="What Nudge did automatically">
-      <div class="spread"><h2>${icon('spark')} Nudge is keeping things moving</h2><a href="#settings/activity" class="small-link">All activity</a></div>
-      <ul>${auto.map((e) => `<li><span class="t">${hhmm(e.at)}</span><span>${esc(nudgeLine(e))}</span></li>`).join('') || '<li>Nothing automatic yet.</li>'}</ul>
-    </section>
-    <div class="board-grid">
-      <div class="col-main">
-        <section aria-labelledby="jobs-h">
-          <div class="spread"><h2 id="jobs-h">Jobs</h2><a class="btn small" href="#create">${icon('plus')} New ticket</a></div>
-          <div class="filters">
-            <label class="search">${icon('search')}<span class="sr">Search jobs</span><input type="search" id="q" placeholder="Search room, job, person, message" value="${esc(ui.q)}"></label>
-            <div class="chips" role="group" aria-label="Department">${depts.map(([k, l]) => `<button type="button" class="chip ${ui.dept === k ? 'on' : ''}" data-act="dept" data-dept="${k}" aria-pressed="${ui.dept === k}">${l}</button>`).join('')}</div>
-            <div class="chips" role="group" aria-label="Status">${[['active', 'Active'], ['done', 'Completed'], ['all', 'All']].map(([k, l]) => `<button type="button" class="chip ${ui.status === k ? 'on' : ''}" data-act="filter" data-status="${k}" aria-pressed="${ui.status === k}">${l}</button>`).join('')}</div>
-          </div>
-          ${list.length ? `<table class="jobs"><thead><tr><th>Where</th><th>Job</th><th>Who</th><th>Due</th></tr></thead><tbody>${jobRows(list)}</tbody></table>` : emptyState('No jobs match.')}
-        </section>
-      </div>
-      <div class="col-side">
-        <section id="needs" aria-labelledby="needs-h">
-          <h2 id="needs-h">Issues needing approval <span class="count">${att.length}</span></h2>
-          <p class="muted small">External messages, conflicts, safety sign-offs, uncertain updates, and jobs Nudge is watching.</p>
-          ${att.length ? att.map(attentionCard).join('') : emptyState('Nothing needs you right now.')}
-        </section>
-        <section aria-labelledby="chat-h">
-          <h2 id="chat-h">Latest from the group chat</h2>
-          <ul class="feed">${chat.map((m) => `<li>${avatar(m.from, 28)}<div><div class="spread"><b>${esc(m.fromName)}</b><small>${hhmm(m.at)}</small></div>
-            <p>${m.text ? esc(m.text) : m.photo ? `${icon('camera')} Photo` : m.voice ? `${icon('mic')} Voice note` : ''}${m.extract?.language && m.extract.language !== 'en' && m.text ? ` <span class="badge lang">${LANG_NAMES[m.extract.language]}</span>` : ''}</p>
-            <small class="did">${icon('arrow')} ${esc(m.outcome)}</small>${m.ticketIds[0] ? ` <button type="button" class="linkbtn" data-act="open-ticket" data-id="${m.ticketIds[0]}">Open</button>` : ''}</div></li>`).join('')}</ul>
-        </section>
-      </div>
-    </div>`;
-}
-
-// ---------------------------------------------------------------- the ticket panel
-const EV = {
-  created: () => 'Created', reassigned: (e) => `Reassigned to ${actorName(e.assignee)}${e.reassignment === 'confirmed' ? ' (confirmed)' : ''}`, reopened: () => 'Reopened',
-  note: () => 'Note', duplicate: () => 'Same issue reported again', photo: () => 'Photo added', recurring: () => 'Recurring fault', suggestion: () => 'Suggested reassignment (not confirmed)',
-  conflict: () => 'Conflicting update', corrected: () => 'Corrected', progress: () => 'Progress', recorded: () => 'Recorded in history', chase: () => 'Reminder drafted', escalate: () => 'Escalated',
-  state: (e) => ({ open: 'Back to unassigned', assigned: `Assigned to ${actorName(e.assignee)}`, accepted: 'Accepted', in_progress: 'In progress', done: 'Completed', verified: 'Signed off', cancelled: 'Cancelled' }[e.to] || e.to),
-};
-function ticketPanel(t) {
-  const s = S();
-  const first = s.messages[t.messageIds[0]];
-  const msgs = relevantMessages(s, t.id);
-  const drafts = s.outbox.filter((m) => m.ticketId === t.id);
-  const editing = ui.editing === t.id;
-  const locOpts = [...s.rooms.map((r) => ({ v: 'room:' + r.number, l: 'Room ' + r.number })), ...s.areas.map((a) => ({ v: 'area:' + a.id, l: a.label }))];
-  const cur = t.location ? `${t.location.kind}:${t.location.id}` : '';
-  const sel = (name, opts, val) => `<select data-fix="${name}" aria-label="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  const events = [...t.events].reverse().map((e) => {
-    const m = e.messageId && e.type !== 'created' ? s.messages[e.messageId] : null;
-    return `<li><span class="when">${dayTime(e.at)}</span><div><b>${esc((EV[e.type] || (() => e.type))(e))}</b> · ${e.by === 'nudge' || e.auto ? '<span class="badge auto">Nudge, automatic</span>' : esc(actorName(e.by))}
-      ${e.note ? `<br><small>${esc(e.note)}</small>` : ''}${m ? `<br><small class="from">“${esc(m.text || (m.photo ? 'photo' : 'voice note'))}” · ${esc(m.fromName)}</small>` : ''}</div></li>`;
-  }).join('');
-  const acts = [];
-  if (t.state === 'done') acts.push(`<button class="btn small" data-act="signoff" data-id="${t.id}">${icon('shield')} Sign off</button>`);
-  if (['done', 'verified'].includes(t.state)) acts.push(`<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>`);
-  if (isActive(t)) acts.push(`<label class="sr" for="re-${t.id}">Assign to</label><select id="re-${t.id}" data-reassign="${t.id}"><option value="">${t.assignee ? 'Reassign to…' : 'Assign to…'}</option>${s.staff.filter((x) => x.department !== 'management').map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(DEPARTMENTS[x.department].label)}</option>`).join('')}</select>`);
-  acts.push(`<button class="btn small ghost" data-act="edit" data-id="${t.id}">${editing ? 'Close' : 'Correct'}</button>`);
-  if (isActive(t)) acts.push(`<button class="btn small ghost" data-act="cancel" data-id="${t.id}">Cancel job</button>`);
-  return `<div class="tp">
-    <p class="eyebrow">${esc(where(t))}${t.department ? ' · ' + esc(DEPARTMENTS[t.department].label) : ' · no department'}</p>
-    <h2>${esc(t.title)}</h2>
-    <div class="row tight">${badgesFor(t, { overdue: isOverdue(t, s.policy) })}</div>
-    <dl class="kv">
-      <dt>Responsible</dt><dd>${t.assignee ? esc(actorName(t.assignee)) : 'Nobody yet'}</dd>
-      <dt>Priority</dt><dd>${PRIORITY_LABEL[t.priority]}</dd>
-      <dt>Due</dt><dd>${isActive(t) ? dayTime(dueAt(t, s.policy)) + (t.deadline ? ' (asked for)' : ' (by your rules)') : t.doneAt ? 'Completed ' + dayTime(t.doneAt) : '-'}</dd>
-      <dt>Reported</dt><dd>${dayTime(t.createdAt)} by ${esc(t.reporterName || actorName(t.reporter))}${t.source === 'web' ? ' (report link)' : t.source === 'manager' ? ' (in Turndown)' : t.source === 'import' ? ' (imported)' : ''}</dd>
-    </dl>
-    ${t.recurring ? `<p class="note warn">${icon('repeat')} ${esc(t.recurring.advice)}</p>` : ''}
-    ${t.safety ? `<p class="note warn">${icon('shield')} Safety-critical. A person must check and sign it off. A photo is evidence, not proof the repair is safe.</p>` : ''}
-    <div class="row acts">${acts.join('')}</div>
-    ${editing ? `<div class="card fix"><h3>Correct what Nudge understood</h3>
-      <label>Title<input type="text" data-fix="title" value="${esc(t.title)}"></label>
-      <label>Where ${sel('location', locOpts.map((o) => [o.v, o.l]), cur)}</label>
-      <label>Department ${sel('department', [['', 'None'], ...Object.entries(DEPARTMENTS).map(([k, v]) => [k, v.label])], t.department || '')}</label>
-      <label>Priority ${sel('priority', Object.entries(PRIORITY_LABEL), t.priority)}</label>
-      <label class="check"><input type="checkbox" data-fix="safety" ${t.safety ? 'checked' : ''}> <span>Safety-critical (needs a person's sign-off)</span></label>
-      <button class="btn small" data-act="save-fix" data-id="${t.id}">Save correction</button><p class="muted small">The change and what it was before are kept in the history.</p></div>` : ''}
-    ${first ? `<h3>Original message</h3><blockquote class="orig">${avatar(first.from, 26)}<span><b>${esc(first.fromName)}</b> <small>${dayTime(first.at)} · ${esc(first.chat)}${first.extract?.language && first.extract.language !== 'en' ? ' · ' + LANG_NAMES[first.extract.language] : ''}</small><br>${esc(first.text || (first.photo ? 'Photo' : 'Voice note'))}</span></blockquote>` : t.source === 'manager' ? `<h3>Original request</h3><blockquote class="orig"><span>${esc(t.text)}</span></blockquote>` : ''}
-    ${t.photos.length ? `<h3>Photos</h3><div class="photos">${t.photos.map(photoThumb).join('')}</div><p class="muted small">Photos are evidence of what was said, not proof that a repair is safe.</p>` : ''}
-    ${msgs.length > 1 ? `<h3>Messages behind this ticket</h3><ul class="msgs">${msgs.map((m) => `<li><b>${esc(m.fromName)}</b> <small>${dayTime(m.at)}</small><br>${esc(m.text || (m.photo ? 'Photo' : 'Voice note'))}</li>`).join('')}</ul>` : ''}
-    ${drafts.length ? `<h3>Messages about it</h3>${drafts.map((d) => `<div class="card mini"><span class="badge ${d.state}">${{ draft: 'Waiting for approval', approved: 'Approved, send by hand', rejected: 'Not sent' }[d.state] || d.state}</span><p>${esc(d.body)}</p>${d.state === 'approved' && d.to ? `<div class="row">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : ''}</div>`).join('')}` : ''}
-    <h3>History</h3><ul class="history">${events}</ul>
-  </div>`;
-}
-function openTicket(id) {
-  const t = ticketById(S(), id);
-  if (!t) return;
-  ui.panel = id;
-  openSheet(ticketPanel(t), { label: t.title, panel: true });
-}
-function refreshPanel() {
-  if (!ui.panel || !sheetBody()) return;
-  const t = ticketById(S(), ui.panel);
-  if (t) sheetBody().innerHTML = ticketPanel(t);
-}
-
-// ---------------------------------------------------------------- CREATE TICKET (and Import)
-const EXAMPLES = ['Room 12 AC is broken again, guest is angry, fix before 3pm', 'Pool chairs need wiping down before 10am', 'Kitchen extractor fan is very noisy, no rush', 'Smell of gas near the laundry, check now'];
-function viewCreate(sub) {
-  const mode = sub === 'import' ? 'import' : 'type';
-  const tabs = `<div class="seg" role="tablist"><a role="tab" href="#create" class="${mode === 'type' ? 'on' : ''}" aria-selected="${mode === 'type'}">Type a job</a><a role="tab" href="#create/import" class="${mode === 'import' ? 'on' : ''}" aria-selected="${mode === 'import'}">Import a chat or list</a></div>`;
-  return `<div class="page-h"><div><h1>Create Ticket</h1><p class="muted">Say it the way you would to the team. You approve the person and the exact message. Turndown sends nothing.</p></div></div>${tabs}${mode === 'type' ? viewType() : viewImport()}`;
-}
-function viewType() {
-  const c = ui.create;
-  const s = S();
-  let draft = '';
-  if (c.draft?.ok) {
-    const d = c.draft;
-    const locOpts = [...s.areas.map((a) => [`area:${a.id}`, a.label]), ...s.rooms.map((r) => [`room:${r.number}`, 'Room ' + r.number])];
-    const cur = d.location ? `${d.location.kind}:${d.location.id}` : '';
-    const dl = d.deadline ? new Date(new Date(d.deadline).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
-    draft = `<div class="card fade-in draft">
-      <div class="label">${icon('spark')} What Nudge understood</div>
-      ${d.missing.length ? `<p class="note warn">Not sure about ${esc(d.missing.join(' and '))}. Choose below.</p>` : ''}
-      ${(d.already || []).map((id) => ticketById(s, id)).filter(Boolean).map((t) => `<p class="note warn">Already open: <button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(t.title)}</button> (${esc(STATE_LABEL[t.state].toLowerCase())}, ${esc(actorName(t.assignee))}). Approving makes a second ticket; you may only need to follow up the first.</p>`).join('')}
-      ${d.safety ? `<p class="note warn">${icon('shield')} Safety-critical: when it is done, a person must check it before it is signed off.</p>` : ''}
-      <div class="form-grid">
-        <label>Ticket<input type="text" id="c-title" value="${esc(d.title)}"></label>
-        <label>Where<select id="c-loc"><option value="">Choose…</option>${locOpts.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-        <label>Department<select id="c-dept"><option value="">Choose…</option>${Object.entries(DEPARTMENTS).filter(([k]) => k !== 'management').map(([k, v]) => `<option value="${k}" ${k === d.department ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
-        <label>Priority<select id="c-prio">${Object.entries(PRIORITY_LABEL).map(([k, v]) => `<option value="${k}" ${k === d.priority ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-        <label>Deadline<input type="datetime-local" id="c-due" value="${dl}"></label>
-        <label>Assign to<select id="c-who"><option value="">Nobody yet</option>${s.staff.filter((x) => x.department !== 'management').map((x) => `<option value="${x.id}" ${x.id === d.suggested.staffId ? 'selected' : ''}>${esc(x.name)} · ${esc(DEPARTMENTS[x.department].label)}${x.id === d.suggested.staffId ? ' (suggested)' : ''}</option>`).join('')}</select></label>
-      </div>
-      <p class="muted small">${d.suggested.staffId ? `Suggested because: ${esc(d.suggested.reason)}.` : esc(d.suggested.reason)}</p>
-      <label for="c-msg"><b>The exact message</b> <small class="muted">(you send it yourself after approving)</small></label>
-      <textarea id="c-msg" rows="4">${esc(d.message)}</textarea>
-      <button class="btn block" type="button" data-act="create-approve">${icon('check')} Approve ticket and message</button>
-      <p class="muted small">Approving creates the ticket and clears the message to send. Turndown does not deliver it: you get one-tap WhatsApp and SMS links.</p>
-    </div>`;
-  } else if (c.draft && !c.draft.ok) draft = `<p class="note warn">${esc(c.draft.reason)}</p>`;
-  let done = '';
-  if (c.result) {
-    const { ticket, draft: m } = c.result;
-    done = `<div class="card fade-in ok-card"><div class="label">${icon('check')} Ticket created</div><p><b>${esc(ticket.title)}</b>, ${ticket.assignee ? 'assigned to ' + esc(actorName(ticket.assignee)) : 'not assigned yet'}.</p>
-      ${m ? `<p class="small">Message approved. <b>Nothing has been sent.</b> Tap to send it from your own phone:</p><div class="row">${handSendLinks({ phone: m.to, body: m.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : ''}
-      <div class="row" style="margin-top:10px"><button class="btn small" data-act="open-ticket" data-id="${ticket.id}">Open ticket</button><a class="btn small ghost" href="#board">Live Board</a></div></div>`;
+  const f = ui.roomFilter;
+  const openAt = (kind, id) => s.tickets.filter((t) => (ACTIVE(t) || t.state === 'done') && t.location && t.location.kind === kind && String(t.location.id) === String(id));
+  const floors = [...new Set(s.rooms.map((r) => r.floor))].sort((a, b) => b - a);
+  if (!ui.room) {
+    const firstAttention = s.rooms.find((r) => roomState(s, r) === 'attention' && s.tickets.some((t) => t.room === r.number && t.recurring && ACTIVE(t))) || s.rooms.find((r) => roomState(s, r) === 'attention');
+    ui.room = firstAttention ? 'room:' + firstAttention.number : 'room:' + s.rooms[0].number;
   }
-  return `<form id="create-form" class="card compose" autocomplete="off">
-      <label for="c-text"><b>What needs doing?</b></label>
-      <textarea id="c-text" rows="3" placeholder="e.g. Room 12 AC broken again, fix before 3pm">${esc(c.text)}</textarea>
-      <div class="chips ex">${EXAMPLES.map((x, i) => `<button type="button" class="chip" data-act="example" data-i="${i}">${esc(x)}</button>`).join('')}</div>
-      <button class="btn" type="submit">Read it</button>
-    </form>${draft}${done}`;
+  const count = (k) => s.rooms.filter((r) => roomState(s, r) === k).length;
+  const chip = (k, l) => `<button type="button" class="chip ${f === k ? 'on' : ''}" data-act="room-filter" data-f="${k}" aria-pressed="${f === k}">${l}</button>`;
+  const tile = (r) => {
+    const st = roomState(s, r);
+    const o = openAt('room', r.number);
+    const show = f === 'all' || f === st;
+    if (!show) return '';
+    const [w, ic] = ROOM_WORD[st];
+    return `<button type="button" class="tile ${st} ${ui.room === 'room:' + r.number ? 'sel' : ''}" data-act="room" data-loc="room:${r.number}" aria-label="Room ${r.number}, ${w}${o.length ? ', ' + o.length + ' open tasks' : ''}">${o.length ? `<span class="n">${o.length}</span>` : ''}<b>${r.number}</b><small>${icon(ic)}${w}</small></button>`;
+  };
+  const areaTile = (a) => {
+    const o = openAt('area', a.id);
+    const st = o.some((t) => t.department === 'maintenance') ? 'attention' : o.length ? 'cleaning' : 'ready';
+    return `<button type="button" class="tile area ${st} ${ui.room === 'area:' + a.id ? 'sel' : ''}" data-act="room" data-loc="area:${a.id}" aria-label="${esc(a.label)}${o.length ? ', ' + o.length + ' open tasks' : ''}">${o.length ? `<span class="n">${o.length}</span>` : ''}<b>${esc(a.label)}</b><small>${o.length ? `${o.length} open` : 'All clear'}</small></button>`;
+  };
+  const floorsHtml = f === 'areas' ? '' : floors.map((fl) => { const tiles = s.rooms.filter((r) => r.floor === fl).map(tile).join(''); return tiles ? `<section class="floor"><h2>Floor ${fl}</h2><div class="tiles">${tiles}</div></section>` : ''; }).join('');
+  const areasHtml = f === 'all' || f === 'areas' ? `<section class="floor"><h2>Ground Floor · Common areas</h2><div class="tiles areas">${s.areas.map(areaTile).join('')}</div></section>` : '';
+  return `<div class="page-h"><div><h1>Rooms</h1><p>Live room status from the staff chat, open tasks and each room's history.</p></div></div>
+    <div class="chips" role="group" aria-label="Show">${chip('all', 'All')}${chip('ready', `Ready <span class="muted">${count('ready')}</span>`)}${chip('attention', `Attention <span class="muted">${count('attention')}</span>`)}${chip('cleaning', `Cleaning <span class="muted">${count('cleaning')}</span>`)}${chip('areas', 'Common Areas')}</div>
+    <div class="rooms-grid">
+      <div>${floorsHtml}${areasHtml || ''}${!floorsHtml && !areasHtml ? emptyState('No rooms match.') : ''}
+        <div class="legend"><span><i style="background:#dfe8d3"></i>Ready</span><span><i style="background:#f8dcc6"></i>Cleaning</span><span><i style="background:#f0bfa8"></i>Attention (open repair)</span><span><b style="color:var(--terra)">2</b> open tasks</span></div></div>
+      <aside class="side card" id="room-side" aria-label="Room">${roomPanel(ui.room)}</aside>
+    </div>`;
+}
+const SHORT_CAT = { hvac: 'AC', hot_water: 'hot water', plumbing: 'plumbing', electrical: 'electrical', tv_wifi: 'TV / Wi-Fi', lock: 'lock', appliance: 'appliance', furniture: 'fixtures', pest: 'pest' };
+function roomPanel(locKey) {
+  const s = S();
+  const [kind, id] = locKey.split(':');
+  const loc = { kind, id };
+  const h = locationHistory(s, loc);
+  const room = kind === 'room' ? s.rooms.find((r) => r.number === id) : null;
+  const label = locationLabel(loc, s.areas);
+  const st = room ? roomState(s, room) : null;
+  const open = s.tickets.filter((t) => (ACTIVE(t) || t.state === 'done') && t.location && t.location.kind === kind && String(t.location.id) === String(id));
+  const msgs = Object.values(s.messages).filter((m) => m.photo && m.ticketIds.some((tid) => { const t = ticketById(s, tid); return t && t.location?.kind === kind && String(t.location.id) === String(id); })).sort((a, b) => b.at.localeCompare(a.at));
+  const latest = msgs[0];
+  const lt = latest ? ticketById(s, latest.ticketIds[0]) : null;
+  const rec = h.recurring[0];
+  const fixes = s.tickets.filter((t) => t.state === 'verified' && t.location && t.location.kind === kind && String(t.location.id) === String(id)).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
+  const recText = rec ? (rec.category === 'hvac' || SHORT_CAT[rec.category] ? `${rec.in30 || rec.in90} ${SHORT_CAT[rec.category] || rec.category} reports ${rec.in30 ? 'this month' : 'in 90 days'}. Recurring issue: consider a deeper check or service.` : rec.advice) : '';
+  return `<p class="eyebrow">${room ? `Floor ${room.floor} · ${esc(room.type)}` : 'Common area · Ground floor'}</p>
+    <div class="spread"><h2 style="margin:0">${esc(label)}</h2>${st ? `<span class="pill ${st === 'ready' ? 'sage' : st === 'cleaning' ? 'peach' : 'terra'}">${ROOM_WORD[st][0]}</span>` : ''}</div>
+    ${room ? `<p class="muted small" style="margin-top:4px">${room.occupied ? 'Guest in' : 'Empty'} · housekeeping: ${esc(HK_LABEL[room.hk])}</p>` : ''}
+    <h3 style="margin-top:16px">Open tasks</h3>
+    ${open.length ? `<ul class="tasklist">${open.map((t) => `<li><button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(taskOf(t))}</button><span class="row tight">${t.assignee ? `${avatar(t.assignee, 22)}<small>${esc(first(actorName(t.assignee)))}</small>` : '<small class="muted">Unassigned</small>'}</span></li>`).join('')}</ul>` : '<p class="muted">Nothing open.</p>'}
+    <h3>Latest update from worker</h3>
+    ${latest ? `<figure class="photo-big">${demoPhoto(lt?.category, { label: false })}<span class="demo-tag">Demo photo</span><figcaption><b>${esc(latest.fromName)}</b>${latest.text ? `: “${esc(latest.text)}”` : ''}<br><small class="muted">${icon('chat')} Via WhatsApp · ${dayTime(latest.at)} · drawn demo photo</small></figcaption></figure>` : '<p class="muted">No photos yet.</p>'}
+    ${rec ? `<div class="insight">${icon('spark')}<span><b>Nudge insight:</b> ${esc(recText)}</span></div>` : ''}
+    <h3>Past fixes</h3>
+    ${fixes.length ? `<ul class="tasklist">${fixes.slice(0, 6).map((t) => `<li><button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(taskOf(t))}</button><small class="muted">${new Date(t.doneAt || t.updatedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })} · ${esc(first(actorName(t.assignee)))}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing recorded yet.</p>'}
+    ${room ? `<div class="row" style="margin:14px 0 4px">${room.hk !== 'dirty' ? `<button class="btn small ghost" data-act="set-hk" data-room="${id}" data-hk="dirty">Mark needs cleaning</button>` : ''}${room.hk === 'dirty' ? `<button class="btn small ghost" data-act="set-hk" data-room="${id}" data-hk="clean">Mark ready</button>` : ''}</div>` : ''}
+    <a class="btn big block" style="margin-top:12px" href="#new?loc=${encodeURIComponent(locKey)}">${icon('plus')} Ticket for ${room ? 'room ' + esc(id) : esc(label)}</a>`;
+}
+
+// ---------------------------------------------------------------- HANDOVER
+const SHIFTS = { morning: ['Morning shift', 6, 14, 'evening shift'], evening: ['Evening shift', 14, 22, 'night shift'], night: ['Night shift', 22, 30, 'morning shift'] };
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function currentShift(now = new Date()) {
+  const h = now.getHours();
+  if (h >= 6 && h < 14) return ['morning', ymd(now)];
+  if (h >= 14 && h < 22) return ['evening', ymd(now)];
+  const d = new Date(now); if (h < 6) d.setDate(d.getDate() - 1);
+  return ['night', ymd(d)];
+}
+const PRIO_PILL = { urgent: ['Urgent', 'terra'], high: ['High', 'peach'], normal: ['Medium', 'sand'], low: ['Low', ''] };
+function viewHandover() {
+  const s = S();
+  const [cKey, cDate] = currentShift();
+  const key = ui.shift || cKey;
+  const date = ui.hoDate || cDate;
+  const [name, a, b, next] = SHIFTS[key];
+  const base = new Date(date + 'T00:00:00');
+  const from = new Date(base.getTime() + a * 3600e3);
+  const to = new Date(base.getTime() + b * 3600e3);
+  const now = new Date();
+  const h = prepareHandover(s, { from, to, shiftName: name, nextShiftName: next, now: to < now ? to : now });
+  ui.handover = h;
+  const k = key + date;
+  if (ui.hoKey !== k || ui.hoText == null) { ui.hoText = h.text; ui.hoKey = k; ui.hoEdit = false; }
+  const inShift = (d) => d && new Date(d) >= from && new Date(d) < to;
+  const done = s.tickets.filter((t) => ['done', 'verified'].includes(t.state) && inShift(t.doneAt)).sort((x, y) => x.doneAt.localeCompare(y.doneAt));
+  const todo = s.tickets.filter(ACTIVE).sort((x, y) => ({ urgent: 0, high: 1, normal: 2, low: 3 }[x.priority] - { urgent: 0, high: 1, normal: 2, low: 3 }[y.priority]) || x.createdAt.localeCompare(y.createdAt));
+  const reports = s.tickets.filter((t) => inShift(t.createdAt) && t.source !== 'manager' && t.reporter && s.staff.some((x) => x.id === t.reporter)).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+  const checks = [...awaitingSignoff(s).map((t) => ({ t: `${where(t)} · ${taskOf(t)}`, l: 'Status conflict: reported done, not signed off' })), ...checkingItems(s).map((x) => ({ t: x.title, l: ATT_LABEL[x.type] })), ...waitingItems(s).map((x) => ({ t: x.title, l: ATT_LABEL[x.type] }))];
+  const progress = (t) => (['in_progress', 'accepted'].includes(t.state) ? ['In progress', 'peach'] : ['Not started', '']);
+  const dateLabel = base.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  return `<div class="page-h"><div><h1>Handover</h1><p>${esc(dateLabel)} · ${esc(name)} ${pad(a)}:00 to ${pad(b % 24)}:00</p></div>
+      <div class="ho-controls"><label>Date<input type="date" id="ho-date" value="${date}"></label><label>Shift<select id="ho-shift">${Object.entries(SHIFTS).map(([kk, [l, x, y]]) => `<option value="${kk}" ${kk === key ? 'selected' : ''}>${l} · ${pad(x)}:00 to ${pad(y % 24)}:00</option>`).join('')}</select></label></div></div>
+    <div class="prepared"><span class="nudge-mark">${icon('spark')}</span><span>Nudge prepared this handover, based on ticket updates and staff replies.<br><small style="font-weight:500">Review it, edit the note, then approve sharing. Nothing is posted by Turndown.</small></span></div>
+    <div class="ho-grid">
+      <div class="stack">
+        <section class="card"><div class="panel-h"><h2>Completed this shift</h2><small>${done.length} task${done.length === 1 ? '' : 's'}</small></div>
+          ${done.length ? `<table class="simple"><thead><tr><th>Room</th><th>Task</th><th>Worker</th></tr></thead><tbody>${done.map((t) => `<tr data-act="open-ticket" data-id="${t.id}" style="cursor:pointer"><td><b>${esc(where(t))}</b></td><td>${esc(taskOf(t))}${t.state === 'done' ? ' <span class="pill terra">Awaiting approval</span>' : ''}</td><td><span class="who-cell">${avatar(t.assignee, 22)}${esc(first(actorName(t.assignee)))}</span></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nothing completed in this shift yet.</p>'}</section>
+        <section class="card"><div class="panel-h"><h2>Still to do</h2><small>${todo.length} task${todo.length === 1 ? '' : 's'}</small></div>
+          ${todo.length ? `<div class="table-wrap"><table class="simple"><thead><tr><th>Room</th><th>Task</th><th>Priority</th><th>Responsible</th><th class="hide-s">Due</th><th>Progress</th></tr></thead><tbody>${todo.map((t) => { const [pl, pt] = PRIO_PILL[t.priority]; const [gl, gt] = progress(t); const due = dueAt(t, s.policy); return `<tr data-act="open-ticket" data-id="${t.id}" style="cursor:pointer"><td><b>${esc(where(t))}</b></td><td>${esc(taskOf(t))}</td><td><span class="pill ${pt}">${pl}</span></td><td>${t.assignee ? esc(first(actorName(t.assignee))) : '<span class="muted">Unassigned</span>'}</td><td class="hide-s ${isOverdue(t, s.policy) ? 'late' : ''}">${dayTime(due)}</td><td><span class="pill ${gt}">${gl}</span></td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">Nothing open.</p>'}</section>
+      </div>
+      <div class="stack">
+        <section class="card"><div class="panel-h"><h2>New worker reports</h2><small>${reports.length} new report${reports.length === 1 ? '' : 's'}</small></div>
+          ${reports.length ? reports.slice(0, 4).map((t) => { const m = s.messages[t.messageIds[0]]; return `<div class="report-card" style="padding:8px 0;border-bottom:1px solid var(--line)">${t.photos.length ? thumb(t.category) : `<span class="thumb" style="display:grid;place-items:center;background:var(--cream-2)">${icon('chat')}</span>`}<div><b>${esc(t.reporterName || '')}</b>: “${esc(m?.text || taskOf(t))}”<br><small class="muted">${icon('spark')} Nudge created ticket ${ticketNo(t)} · ${hhmm(t.createdAt)}</small> <button class="linkbtn small" data-act="open-ticket" data-id="${t.id}">Open</button></div></div>`; }).join('') + (reports.length > 4 ? `<p class="muted small" style="margin:8px 0 0">and ${reports.length - 4} more on the board.</p>` : '') : '<p class="muted">No new reports from staff in this shift.</p>'}</section>
+        <section class="card"><div class="panel-h"><h2>Needs checking</h2><small>${checks.length} item${checks.length === 1 ? '' : 's'}</small></div>
+          ${checks.length ? `<ul class="plain">${checks.slice(0, 4).map((c) => `<li><b>${esc(c.l)}</b><br><small>${esc(c.t)}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing.</p>'}
+          <button class="btn small forest" style="margin-top:10px" data-act="needs">Review</button></section>
+        <section class="card"><div class="panel-h"><h2>Handover note</h2><button class="btn small ghost" data-act="ho-edit">${ui.hoEdit ? 'Done editing' : 'Edit'}</button></div>
+          <label class="sr" for="ho-text">Handover note</label><textarea id="ho-text" class="note-box" rows="12" ${ui.hoEdit ? '' : 'readonly'}>${esc(ui.hoText)}</textarea>
+          <div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="ho-approve">${icon('check')} Approve &amp; share</button><button class="btn small ghost" type="button" data-act="ho-rebuild">Rebuild from tickets</button></div>
+          <p class="muted small" style="margin:8px 0 0">Approving saves it and gives you share links. Turndown does not post it: you do.</p></section>
+        ${(s.handovers || []).length ? `<section class="card"><h2>Approved handovers</h2><ul class="plain">${s.handovers.slice(0, 5).map((x) => `<li><b>${esc(x.shiftName)}</b> <small class="muted">${dayTime(x.at)} · ${esc(actorName(x.by))}</small></li>`).join('')}</ul></section>` : ''}
+      </div>
+    </div>`;
+}
+
+// ---------------------------------------------------------------- NEW TICKET (and Import, as a small link inside it)
+function freshNt(loc = '') { return { what: '', loc, who: '', due: '', prio: 'normal', photo: null, msg: '', edited: false, touched: {}, result: null }; }
+const toLocal = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+function dueWords(due) {
+  if (!due) return '';
+  const d = new Date(due);
+  const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: d.getMinutes() ? '2-digit' : undefined }).replace(' ', '').toLowerCase();
+  const today = new Date().toDateString() === d.toDateString();
+  const tomorrow = new Date(Date.now() + 864e5).toDateString() === d.toDateString();
+  return today ? `today by ${t}` : tomorrow ? `tomorrow by ${t}` : `by ${d.toLocaleDateString('en-US', { weekday: 'short' })} ${t}`;
+}
+function ntMessage(n) {
+  const s = S();
+  const p = s.staff.find((x) => x.id === n.who);
+  const [kind, id] = (n.loc || ':').split(':');
+  const place = kind === 'room' ? `room ${id}` : kind === 'area' ? `the ${locationLabel({ kind, id }, s.areas)}` : '';
+  let what = n.what.trim().replace(/[.!]+$/, '');
+  if (!what) return '';
+  what = what[0].toLowerCase() + what.slice(1);
+  const mentions = place && new RegExp(`\\b${id}\\b|${place}`, 'i').test(what);
+  const due = dueWords(n.due);
+  const urgent = n.prio === 'urgent' ? 'It is urgent. ' : '';
+  return `${p ? `Hi ${first(p.name)}, ` : ''}could you ${what}${place && !mentions ? ` in ${place}` : ''}${due ? ' ' + due : ''}? ${urgent}Please send a photo and a short update when done.`;
+}
+function ntSmartFill(n) {
+  // Nudge reads what the manager typed and fills what is still empty: the place, who, when, how urgent.
+  const s = S();
+  if (!n.what.trim()) return;
+  const d = draftFromManager(s, n.what, new Date());
+  if (!d.ok) return;
+  if (!n.touched.loc && d.location && !d.location.unknown) n.loc = `${d.location.kind}:${d.location.id}`;
+  if (!n.touched.due && d.deadline) n.due = toLocal(d.deadline);
+  if (!n.touched.prio && d.priority === 'urgent') n.prio = 'urgent';
+  if (!n.touched.who) {
+    let dept = d.department;
+    if (!dept && n.loc) dept = null;
+    const pick = dept ? d.suggested.staffId : null;
+    if (pick) n.who = pick;
+  }
+}
+function viewNew(sub) {
+  if (sub === 'import') return viewImport();
+  const s = S();
+  const q = route().q;
+  if (!ui.nt) ui.nt = freshNt(q.get('loc') || '');
+  if (q.get('loc') && !ui.nt.touched.loc && ui.nt.loc !== q.get('loc')) { ui.nt.loc = q.get('loc'); ui.nt.touched.loc = true; }
+  const n = ui.nt;
+  if (!n.edited) n.msg = ntMessage(n);
+  const p = s.staff.find((x) => x.id === n.who);
+  const rooms = s.rooms.map((r) => `<option value="room:${r.number}" ${n.loc === 'room:' + r.number ? 'selected' : ''}>Room ${r.number}</option>`).join('');
+  const areas = s.areas.map((a) => `<option value="area:${a.id}" ${n.loc === 'area:' + a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('');
+  const people = Object.entries(DEPARTMENTS).filter(([k]) => k !== 'management').map(([k, v]) => { const xs = s.staff.filter((x) => x.department === k && x.active !== false); return xs.length ? `<optgroup label="${v.label}">${xs.map((x) => `<option value="${x.id}" ${n.who === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
+  let result = '';
+  if (n.result) {
+    const t = ticketById(s, n.result.id);
+    const d = n.result.draftId ? s.outbox.find((x) => x.id === n.result.draftId) : null;
+    result = `<div class="card ok-card fade-in" id="nt-result" style="margin-bottom:18px"><div class="label">${icon('check')} Ticket ${ticketNo(t)} created</div>
+      <p style="margin:0 0 6px"><b>${esc(where(t))} · ${esc(taskOf(t))}</b>, ${t.assignee ? 'assigned to ' + esc(actorName(t.assignee)) : 'not assigned yet'}.</p>
+      ${d ? `<p class="small" style="margin:0 0 8px">Message approved. <b>Nothing has been sent</b>: this preview never delivers messages. Send it yourself from your phone:</p><div class="row">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : '<p class="small" style="margin:0">Saved without a message. Nobody was told.</p>'}
+      <div class="row" style="margin-top:10px"><button class="btn small" data-act="nt-open" data-id="${t.id}">Open on the board</button><button class="btn small ghost" data-act="nt-another">New ticket</button></div></div>`;
+  }
+  return `<a class="back" href="#board">${icon('back')} Back to board</a>
+    <div class="page-h"><div><h1>New ticket</h1><p>Create a task, assign it to a team member, and (optional) send a WhatsApp message with Nudge.</p></div></div>
+    ${result}
+    <div class="nt-grid">
+      <form class="card" id="nt-form" autocomplete="off" onsubmit="return false">
+        <div class="field"><label for="nt-what">What needs doing?</label><input type="text" id="nt-what" placeholder="e.g. Fix the AC" value="${esc(n.what)}" maxlength="140"></div>
+        <div class="form-grid field">
+          <label>Room<select id="nt-loc"><option value="">Choose…</option><optgroup label="Rooms">${rooms}</optgroup><optgroup label="Common areas">${areas}</optgroup></select></label>
+          <label>Assign to<select id="nt-who"><option value="">Nobody yet</option>${people}</select></label>
+        </div>
+        <div class="form-grid field">
+          <label>Due<input type="datetime-local" id="nt-due" value="${esc(n.due)}"></label>
+          <div><label id="prio-l">Priority</label><div class="prio" role="radiogroup" aria-labelledby="prio-l">
+            <label class="${n.prio === 'normal' ? 'on' : ''}"><input type="radio" name="nt-prio" value="normal" ${n.prio === 'normal' ? 'checked' : ''}>Normal</label>
+            <label class="urgent ${n.prio === 'urgent' ? 'on' : ''}"><input type="radio" name="nt-prio" value="urgent" ${n.prio === 'urgent' ? 'checked' : ''}>Urgent</label></div></div>
+        </div>
+        <div class="field"><span class="label" style="margin:0">Photo (optional)</span><label class="upload" for="nt-photo">${icon('camera')} <span id="nt-photo-name">${n.photo ? esc(n.photo) : 'Add a photo'}</span></label><input type="file" id="nt-photo" accept="image/*" hidden></div>
+        <p class="muted small" style="margin:16px 0 0">Something already happened somewhere else? <a class="small-link" href="#new/import">Import a chat, list or email</a></p>
+      </form>
+      <div class="card assist">
+        <h2>${icon('spark')} Nudge message assist</h2>
+        <span class="label" style="margin:12px 0 0">Recipient</span>
+        <div class="recipient">${p ? `${avatar(p.id, 30)}<span><b>${esc(p.name)}</b><br><small class="muted">${esc(DEPARTMENTS[p.department].label)} · authorised WhatsApp chat</small></span>` : '<span class="muted">Choose who to assign, and Nudge writes to them.</span>'}</div>
+        <label for="nt-msg" style="margin-top:14px">Message</label>
+        <textarea id="nt-msg" rows="5" placeholder="Nudge writes this once you say what needs doing.">${esc(n.msg)}</textarea>
+        <small class="muted">You approve these exact words. Edit them as you like.</small>
+        <div class="next-box"><b>What happens next</b><ol>
+          <li>Once approved, ${p ? esc(first(p.name)) : 'they'} get${p ? 's' : ''} the message on the authorised WhatsApp chat.</li>
+          <li>Nudge reads ${p ? 'the' : 'their'} reply and records the update on the ticket.</li>
+          <li>Anything unclear is flagged for your review.</li></ol>
+          <p class="muted small" style="margin:8px 0 0">${icon('alert')} Demo: Turndown sends nothing. Approving gives you a one-tap link to send it yourself.</p></div>
+        <div class="nt-acts">
+          <button class="btn ghost two-line" type="button" data-act="nt-save">Save ticket<span class="sub">Create the ticket now, no message sent</span></button>
+          <button class="btn two-line" type="button" data-act="nt-send">Approve &amp; send<span class="sub">Create the ticket and approve this message</span></button>
+        </div>
+      </div>
+    </div>`;
 }
 
 const IMP = {
-  whatsapp: { label: 'WhatsApp export', ph: 'In WhatsApp: open the group, tap its name, Export chat, Without media. Paste the text here.', sample: () => sampleChat(new Date()) },
+  whatsapp: { label: 'WhatsApp export', ph: 'In WhatsApp: open the chat, tap its name, Export chat, Without media. Paste the text here.', sample: () => sampleChat(new Date()) },
   paper: { label: 'Paper list', ph: 'One job per line. Ticks, crosses and crossed-out lines count as done.', sample: () => SAMPLE_LIST },
   email: { label: 'Email', ph: 'Paste a forwarded email: From, Subject, then the message.', sample: () => SAMPLE_EMAIL },
   call: { label: 'Call notes', ph: 'One line per call: who called and what they said.', sample: () => SAMPLE_CALL },
@@ -363,105 +575,56 @@ function viewImport() {
       const text = it.done && !/done|fixed|clean/i.test(it.text) ? it.text + ' done' : it.text;
       const c = classify(text);
       const loc = extractLocation(text, { rooms: S().rooms, areas: S().areas });
-      return `<li class="imp-row ${c.intent}"><small>${esc(it.sender)}${it.at ? ' · ' + dayTime(it.at) : ''}</small><div>“${esc(it.text.split('\n')[0].slice(0, 90))}”</div><b>${esc(INTENT_WORDS[c.intent] || c.intent)}${loc ? ' · ' + esc(locationLabel(loc, S().areas)) : ''}</b></li>`;
+      return `<li><small>${esc(it.sender)}${it.at ? ' · ' + dayTime(it.at) : ''}</small><div>“${esc(it.text.split('\n')[0].slice(0, 90))}”</div><b>${esc(INTENT_WORDS[c.intent] || c.intent)}${loc ? ' · ' + esc(locationLabel(loc, S().areas)) : ''}</b></li>`;
     }).join('');
-    preview = `<div class="card fade-in"><div class="label">What Nudge will read (${m.items.length} lines)</div><ul class="imp-list">${rows || '<li>Nothing found.</li>'}</ul>
-      <button class="btn block" type="button" data-act="imp-add" ${m.items.length ? '' : 'disabled'}>Add to the record</button>
-      <p class="muted small">The same rules as the live chat: duplicates are folded in, unclear lines come to you, nothing is sent.</p></div>`;
+    preview = `<div class="card fade-in" style="margin-top:16px"><div class="label">What Nudge will read (${m.items.length} lines)</div><ul class="imp-list">${rows || '<li>Nothing found.</li>'}</ul>
+      <button class="btn block" style="margin-top:12px" type="button" data-act="imp-add" ${m.items.length ? '' : 'disabled'}>Add to the record</button>
+      <p class="muted small" style="margin:8px 0 0">The same rules as the live chat: duplicates are folded in, unclear lines come to you, nothing is sent.</p></div>`;
   }
-  const res = m.result ? `<div class="card fade-in ok-card"><div class="label">${icon('check')} Added</div><ul class="imp-list">${m.result.map((r) => `<li><div>“${esc(r.text.slice(0, 80))}”</div><b>${esc(r.outcome || '')}</b></li>`).join('')}</ul><a class="btn small" href="#board">See the Live Board</a></div>` : '';
-  return `<div class="card"><p style="margin-top:0">For what happened outside the connected chat: an exported WhatsApp chat, a paper list, a guest email or call notes.</p>
+  const res = m.result ? `<div class="card fade-in ok-card" style="margin-top:16px"><div class="label">${icon('check')} Added</div><ul class="imp-list">${m.result.map((r) => `<li><div>“${esc(r.text.slice(0, 80))}”</div><b>${esc(r.outcome || '')}</b></li>`).join('')}</ul><a class="btn small" style="margin-top:10px" href="#board">See the board</a></div>` : '';
+  return `<a class="back" href="#new">${icon('back')} Back to New ticket</a>
+    <div class="page-h"><div><h1>Import</h1><p>For what happened outside the connected chat: an exported WhatsApp chat, a paper list, a guest email or call notes.</p></div></div>
+    <div class="card" style="max-width:860px">
     <div class="chips" role="group" aria-label="Source">${Object.entries(IMP).map(([k, v]) => `<button type="button" class="chip ${m.source === k ? 'on' : ''}" data-act="imp-src" data-src="${k}" aria-pressed="${m.source === k}">${v.label}</button>`).join('')}</div>
-    <label class="sr" for="imp-text">${esc(cur.label)}</label><textarea id="imp-text" rows="7" placeholder="${esc(cur.ph)}">${esc(m.text)}</textarea>
+    <label class="sr" for="imp-text">${esc(cur.label)}</label><textarea id="imp-text" rows="8" style="margin-top:12px" placeholder="${esc(cur.ph)}">${esc(m.text)}</textarea>
     <div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="imp-read">Read it</button><button class="btn ghost" type="button" data-act="imp-sample">Use an example</button></div>
-    <p class="muted small">Reading a photo of a list, or listening to a voice note, is not built yet: paste or type the words.</p></div>${preview}${res}`;
-}
-
-// ---------------------------------------------------------------- ROOMS
-function viewRooms() {
-  const s = S();
-  const recurring = s.tickets.filter((t) => t.recurring && (isActive(t) || Date.now() - new Date(t.createdAt) < 30 * 864e5)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const openAt = (loc) => s.tickets.filter((t) => isActive(t) && t.location && t.location.kind === loc.kind && String(t.location.id) === String(loc.id));
-  const floors = [...new Set(s.rooms.map((r) => r.floor))];
-  const count = (k) => s.rooms.filter((r) => r.hk === k).length;
-  const seen = new Set();
-  return `<div class="page-h"><div><h1>Rooms</h1><p class="muted">Room status from the chat, open jobs and each room's history.</p></div></div>
-    ${recurring.filter((t) => { const k = where(t) + t.category; if (seen.has(k)) return false; seen.add(k); return true; }).map((t) => `<button type="button" class="banner plum" data-act="open-ticket" data-id="${t.id}">${icon('repeat')}<div><b>${esc(where(t))}: keeps coming back</b><br><small>${esc(t.recurring.advice.replace(where(t) + ': ', ''))}</small></div></button>`).join('')}
-    <div class="legend"><span><i class="lg dirty"></i>Dirty ${count('dirty')}</span><span><i class="lg clean"></i>Clean ${count('clean')}</span><span><i class="lg inspected"></i>Inspected ${count('inspected')}</span><span><i class="lg out_of_service"></i>Out of service ${count('out_of_service')}</span><span><i class="lg dotl"></i>Open job</span><span>${icon('repeat')} Recurring</span></div>
-    <h2>Common areas</h2>
-    <div class="areas">${s.areas.map((a) => { const o = openAt({ kind: 'area', id: a.id }); return `<button type="button" class="area ${o.length ? 'has' : ''}" data-act="room" data-loc="area:${a.id}"><b>${esc(a.label)}</b><small>${o.length ? `${o.length} open job${o.length > 1 ? 's' : ''}` : 'Nothing open'}</small></button>`; }).join('')}</div>
-    ${floors.map((f) => `<h2>Floor ${f}</h2><div class="roomgrid">${s.rooms.filter((r) => r.floor === f).map((r) => { const o = openAt({ kind: 'room', id: r.number }); const rec = s.tickets.some((t) => t.recurring && t.room === r.number); return `<button type="button" class="rm ${r.hk}" data-act="room" data-loc="room:${r.number}" aria-label="Room ${r.number}, ${HK_LABEL[r.hk]}${o.length ? ', ' + o.length + ' open jobs' : ''}${rec ? ', recurring fault' : ''}">${o.length ? '<span class="fault"></span>' : ''}${rec ? `<span class="rec">${icon('repeat')}</span>` : ''}${r.number}<small>${r.dnd ? 'DND' : HK_LABEL[r.hk].split(' ')[0]}</small></button>`; }).join('')}</div>`).join('')}`;
-}
-function roomSheet(locKey) {
-  const s = S();
-  const [kind, id] = locKey.split(':');
-  const loc = { kind, id };
-  const h = locationHistory(s, loc);
-  const room = kind === 'room' ? s.rooms.find((r) => r.number === id) : null;
-  const rec = h.recurring[0];
-  const row = (t) => `<li><button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(t.title.replace(/, [^,]+$/, ''))}</button> <span class="badge st-${t.state}">${STATE_LABEL[t.state]}</span><br><small>${dayTime(t.createdAt)}${t.assignee ? ' · ' + esc(actorName(t.assignee)) : ''}</small></li>`;
-  return `<p class="eyebrow">${kind === 'room' ? `${esc(room?.type || '')} · Floor ${room?.floor}` : 'Common area'}</p>
-    <h2>${esc(locationLabel(loc, s.areas))}</h2>
-    ${room ? `<div class="row"><span class="badge ${room.hk}">${HK_LABEL[room.hk]}</span>${room.dnd ? '<span class="badge">DND</span>' : ''}<span class="badge">${room.occupied ? 'Guest in' : 'Empty'}</span></div>
-      <div class="row acts">${['clean', 'dirty', 'inspected'].filter((x) => x !== room.hk).map((x) => `<button class="btn small ghost" data-act="set-hk" data-room="${id}" data-hk="${x}">Mark ${x}</button>`).join('')}</div>` : ''}
-    ${rec ? `<p class="note warn">${icon('repeat')} ${esc(rec.advice)}</p>` : ''}
-    <div class="row acts"><a class="btn small" href="#create" data-act="create-here" data-loc="${esc(locKey)}">${icon('plus')} Create ticket here</a></div>
-    <h3>Open tickets</h3>${h.open.length ? `<ul class="plain-list">${h.open.map(row).join('')}</ul>` : '<p class="muted">None.</p>'}
-    <h3>Completed work</h3>${h.completed.length ? `<ul class="plain-list">${h.completed.slice(0, 12).map(row).join('')}</ul>` : '<p class="muted">Nothing recorded yet.</p>'}
-    <h3>Photo history</h3>${h.photos.length ? `<div class="photos">${h.photos.slice(0, 8).map(photoThumb).join('')}</div>` : '<p class="muted">No photos yet.</p>'}
-    <h3>Staff who worked here</h3>${h.staff.length ? `<div class="row">${h.staff.map((x) => `<span class="row tight">${avatar(x, 22)}${esc(actorName(x))}</span>`).join('')}</div>` : '<p class="muted">Nobody yet.</p>'}`;
-}
-
-// ---------------------------------------------------------------- HANDOVER
-const SHIFTS = { morning: ['Morning', 7, 15, 'evening shift'], evening: ['Evening', 15, 23, 'night shift'], night: ['Night', 23, 31, 'morning shift'] };
-const currentShift = () => { const h = new Date().getHours(); return h >= 7 && h < 15 ? 'morning' : h >= 15 && h < 23 ? 'evening' : 'night'; };
-function shiftRange(key) {
-  const [, a, b] = SHIFTS[key];
-  const base = new Date(); base.setHours(0, 0, 0, 0);
-  if (key === 'night' && new Date().getHours() < 7) base.setDate(base.getDate() - 1);
-  return { from: new Date(base.getTime() + a * 3600e3), to: new Date(base.getTime() + b * 3600e3) };
-}
-function viewHandover() {
-  const key = ui.shift || currentShift();
-  const { from, to } = shiftRange(key);
-  const [name, , , next] = SHIFTS[key];
-  const h = prepareHandover(S(), { from, to, shiftName: name, nextShiftName: next, now: new Date() });
-  ui.handover = h;
-  if (ui.hoShift !== key || ui.hoText == null) { ui.hoText = h.text; ui.hoShift = key; }
-  const item = (r) => `<li><button type="button" class="linkbtn" data-act="open-ticket" data-id="${r.id}">${esc(r.title)}</button><br><small>${esc(STATE_LABEL[r.state])} · ${esc(r.who)}${r.overdue ? ' · <b class="late">overdue</b>' : ''}${r.recurring ? ' · recurring' : ''}${r.safety ? ' · safety' : ''}</small></li>`;
-  const st = h.structured;
-  const saved = (S().handovers || []).slice(0, 5);
-  return `<div class="page-h"><div><h1>Handover</h1><p class="muted">Prepared by Nudge from the tickets, ready before the change at ${String(SHIFTS[key][2] % 24).padStart(2, '0')}:00. Review it, edit it, then approve sharing.</p></div></div>
-    <div class="chips" role="group" aria-label="Shift">${Object.entries(SHIFTS).map(([k, [l]]) => `<button type="button" class="chip ${k === key ? 'on' : ''}" data-act="shift" data-shift="${k}" aria-pressed="${k === key}">${l}</button>`).join('')}</div>
-    <div class="ho-grid">
-      <section class="card"><h2>${icon('check')} Completed <span class="count">${st.completed.length}</span></h2>${st.completed.length ? `<ul class="plain-list">${st.completed.map(item).join('')}</ul>` : '<p class="muted">Nothing completed this shift.</p>'}</section>
-      <section class="card"><h2>${icon('clock')} Outstanding <span class="count">${st.outstanding.length}</span></h2>${st.outstanding.length ? `<ul class="plain-list">${st.outstanding.map(item).join('')}</ul>` : '<p class="muted">Nothing open.</p>'}</section>
-      <section class="card"><h2>${icon('alert')} Needs management attention <span class="count">${st.attention.length}</span></h2>${st.attention.length ? `<ul class="plain-list">${st.attention.map((a) => `<li>${a.ticketId ? `<button type="button" class="linkbtn" data-act="open-ticket" data-id="${a.ticketId}">${esc(a.title)}</button>` : esc(a.title)}<br><small>${esc(a.label)}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing.</p>'}</section>
-    </div>
-    <h2>The handover note</h2>
-    <label class="sr" for="ho-text">Handover note</label><textarea id="ho-text" rows="12" class="mono">${esc(ui.hoText)}</textarea>
-    <div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="ho-approve">${icon('check')} Approve and share</button><button class="btn ghost" type="button" data-act="ho-rebuild">Rebuild from tickets</button></div>
-    <p class="muted small">Approving saves it and gives you share links. Turndown does not post it in the group: you do, with one tap.</p>
-    ${saved.length ? `<h2>Approved handovers</h2>${saved.map((x) => `<div class="card mini"><div class="spread"><b>${esc(x.shiftName)}</b><small>${dayTime(x.at)} · ${esc(actorName(x.by))}</small></div></div>`).join('')}` : ''}`;
+    <p class="muted small" style="margin:10px 0 0">Reading a photo of a list, or listening to a voice note, is not built yet: paste or type the words.</p></div>
+    <div style="max-width:860px">${preview}${res}</div>`;
 }
 
 // ---------------------------------------------------------------- render + events
-const VIEWS = { board: viewBoard, create: viewCreate, rooms: viewRooms, handover: viewHandover, settings: viewSettings };
+const VIEWS = { board: viewBoard, rooms: viewRooms, handover: viewHandover, settings: viewSettings, new: viewNew };
+const TITLES = { board: 'Board', rooms: 'Rooms', handover: 'Handover', settings: 'Settings', new: 'New ticket' };
+function refreshSheet() {
+  const body = sheetBody();
+  if (!body || !ui.sheet) return;
+  const s = S();
+  if (ui.sheet.kind === 'needs') body.innerHTML = needsDrawer();
+  else if (ui.sheet.kind === 'ticket') { const t = ticketById(s, ui.sheet.id); if (t) body.innerHTML = ticketPanel(t); }
+  else if (ui.sheet.kind === 'room') body.innerHTML = roomPanel(ui.sheet.loc);
+  else if (ui.sheet.kind === 'settings') body.innerHTML = settingsDrawer(ui.sheet.key);
+}
 function render() {
   const { page, sub } = route();
   drawChrome(page);
   const keepScroll = window.scrollY;
   const focusId = document.activeElement?.id;
+  const caret = document.activeElement?.selectionStart;
   view.innerHTML = VIEWS[page](sub);
-  document.title = `${PAGES.find((p) => p[0] === page)[1]} · Turndown`;
-  if (focusId === 'q') { const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  document.title = `${TITLES[page]} · Turndown`;
+  if (focusId && ['q', 'nt-what', 'nt-msg', 'ho-text', 'imp-text'].includes(focusId)) { const el = document.getElementById(focusId); if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch { /* */ } } }
   window.scrollTo(0, keepScroll);
-  refreshPanel();
+  refreshSheet();
 }
 ctx.render = render;
+ctx.openSettingsDrawer = (key) => {
+  ui.sheet = { kind: 'settings', key };
+  openSheet(settingsDrawer(key), { label: 'Settings', panel: true, wide: true, kind: 'settings' });
+};
 
 function shareSheet(title, body, extra = '') {
   const t = encodeURIComponent(body);
+  ui.sheet = null;
   openSheet(`<h2>${esc(title)}</h2><p class="muted">Turndown sends nothing by itself. Pick how to send it from your own phone or computer.</p>
     <div class="row"><a class="btn small" href="https://wa.me/?text=${t}" target="_blank" rel="noopener">WhatsApp</a><a class="btn small ghost" href="sms:?body=${t}">SMS</a><a class="btn small ghost" href="mailto:?body=${t}">Email</a><button class="btn small ghost" type="button" data-copy>Copy</button></div>${extra}`, {
     label: title,
@@ -469,37 +632,59 @@ function shareSheet(title, body, extra = '') {
   });
 }
 
-document.addEventListener('submit', (e) => {
-  if (e.target.id !== 'create-form') return;
-  e.preventDefault();
-  const text = $('#c-text').value;
-  ui.create = { text, draft: draftFromManager(S(), text, new Date()), result: null };
-  render();
-});
-
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'q') { ui.q = e.target.value; render(); }
-  if (e.target.id === 'ho-text') ui.hoText = e.target.value;
-  if (e.target.id === 'imp-text') ui.imp.text = e.target.value;
-  if (e.target.id === 'c-text') ui.create.text = e.target.value;
+  const id = e.target.id;
+  if (id === 'q') { ui.q = e.target.value; render(); }
+  if (id === 'ho-text') ui.hoText = e.target.value;
+  if (id === 'imp-text') ui.imp.text = e.target.value;
+  if (id === 'nt-what') { ui.nt.what = e.target.value; ntSmartFill(ui.nt); render(); }
+  if (id === 'nt-msg') { ui.nt.msg = e.target.value; ui.nt.edited = true; }
 });
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.id === 'dept') { ui.dept = el.value; ui.sel = null; return render(); }
   if (el.dataset.reassign && el.value) {
     managerAssign(S(), el.dataset.reassign, el.value, { by: me().id, at: new Date() });
-    toast('Assigned to ' + actorName(el.value) + '. Nothing was sent: tell them in the group.');
-    commit();
-    return;
+    ui.reassign = null;
+    toast(`Assigned to ${actorName(el.value)}. Nothing was sent.`);
+    return commit();
   }
-  if (['c-who', 'c-title'].includes(el.id) && ui.create.draft?.ok) {
-    const d = ui.create.draft;
-    d.title = $('#c-title').value;
-    const who = S().staff.find((x) => x.id === $('#c-who').value);
-    $('#c-msg').value = assignmentMessage({ ...d, deadline: d.deadline }, who, S());
+  if (el.id === 'ho-date') { ui.hoDate = el.value || null; ui.hoText = null; return render(); }
+  if (el.id === 'ho-shift') { ui.shift = el.value; ui.hoText = null; return render(); }
+  if (ui.nt && ['nt-loc', 'nt-who', 'nt-due'].includes(el.id)) {
+    const k = { 'nt-loc': 'loc', 'nt-who': 'who', 'nt-due': 'due' }[el.id];
+    ui.nt[k] = el.value; ui.nt.touched[k] = true;
+    return render();
   }
+  if (ui.nt && el.name === 'nt-prio') { ui.nt.prio = el.value; ui.nt.touched.prio = true; return render(); }
+  if (ui.nt && el.id === 'nt-photo') { const f = el.files[0]; ui.nt.photo = f ? f.name.slice(0, 60) : null; return render(); }
   settingsChange(e);
 });
+
+function createFromNew(withMessage) {
+  const s = S();
+  const n = ui.nt;
+  const what = n.what.trim();
+  if (!what) { toast('Say what needs doing first'); $('#nt-what')?.focus(); return; }
+  if (!n.loc) { toast('Choose the room or area'); $('#nt-loc')?.focus(); return; }
+  if (withMessage && !n.who) { toast('Choose who to assign: the message goes to them'); $('#nt-who')?.focus(); return; }
+  if (withMessage && !n.msg.trim()) { toast('Write the message first'); return; }
+  const now = new Date();
+  const [kind, id] = n.loc.split(':');
+  const location = { kind, id };
+  const d = draftFromManager(s, `${what} ${locationLabel(location, s.areas)}`, now);
+  const person = s.staff.find((x) => x.id === n.who);
+  d.location = location;
+  d.department = person?.department || d.department || null;
+  d.title = `${what}, ${locationLabel(location, s.areas)}`;
+  d.task = what;
+  const r = confirmDraft(s, d, { by: me().id, at: now, assignee: n.who || null, message: n.msg, priority: n.prio === 'urgent' ? 'urgent' : 'normal', deadline: n.due ? new Date(n.due).toISOString() : null, task: what, withMessage, photo: n.photo });
+  ui.nt = freshNt();
+  ui.nt.result = { id: r.ticket.id, draftId: r.draft?.id || null };
+  commit();
+  window.scrollTo(0, 0);
+}
 
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
@@ -510,9 +695,18 @@ document.addEventListener('click', async (e) => {
   const now = new Date();
   try {
     switch (a) {
-      case 'open-ticket': e.preventDefault(); closeSheet(); openTicket(el.dataset.id); return;
-      case 'filter': ui.status = el.dataset.status; if (el.classList.contains('stat')) document.getElementById('jobs-h')?.scrollIntoView(); return render();
-      case 'dept': ui.dept = el.dataset.dept; return render();
+      case 'open-ticket': e.preventDefault(); if (ui.sheet?.kind !== 'ticket' || isWide()) closeSheet(); ui.reassign = null; return openTicket(el.dataset.id);
+      case 'tab': ui.tab = el.dataset.tab; ui.sel = null; return render();
+      case 'needs': closeSheet(); return openNeeds(null);
+      case 'review': {
+        const id = el.dataset.id;
+        const has = openAttention(s).some((x) => x.ticketId === id) || ticketById(s, id)?.state === 'done';
+        if (has) { closeSheet(); return openNeeds(id); }
+        ui.editing = ui.editing === id ? null : id;
+        toast('Nothing waiting on this ticket. Correct it below if Nudge got something wrong.');
+        render(); return;
+      }
+      case 'reassign-toggle': ui.reassign = ui.reassign === el.dataset.id ? null : el.dataset.id; render(); return;
       case 'att': {
         const id = el.dataset.att;
         const choice = { action: el.dataset.choice };
@@ -528,34 +722,56 @@ document.addEventListener('click', async (e) => {
         } else toast({ signoff: 'Signed off and recorded in the room history', reopen: 'Reopened', keep: 'Kept as completed', confirm: 'Confirmed', decline: 'Declined: nothing changed', assign: 'Assigned. Nothing was sent.', attach: 'Attached', complete: 'Marked completed', create: 'Ticket created', dismiss: 'Done', ack: 'Noted' }[choice.action] || 'Done');
         return;
       }
-      case 'signoff': signOff(s, el.dataset.id, { by, at: now }); toast('Signed off and recorded in the history'); commit(); return;
-      case 'reopen': reopen(s, el.dataset.id, { by, at: now }); toast('Reopened'); commit(); return;
-      case 'cancel': cancelTicket(s, el.dataset.id, { by, at: now }); toast('Cancelled'); commit(); return;
-      case 'edit': ui.editing = ui.editing === el.dataset.id ? null : el.dataset.id; refreshPanel(); return;
+      case 'signoff': signOff(s, el.dataset.id, { by, at: now }); toast('Approved, closed and recorded in the room history'); return commit();
+      case 'complete': managerComplete(s, el.dataset.id, { by, at: now }); toast('Completed and signed off by you'); return commit();
+      case 'reopen': reopen(s, el.dataset.id, { by, at: now }); toast('Reopened'); return commit();
+      case 'cancel': cancelTicket(s, el.dataset.id, { by, at: now }); toast('Cancelled'); return commit();
+      case 'edit': ui.editing = ui.editing === el.dataset.id ? null : el.dataset.id; return render();
       case 'save-fix': {
-        const root = sheetBody();
+        const root = el.closest('.tp');
         const v = (k) => root.querySelector(`[data-fix="${k}"]`);
         const [kind, id] = v('location').value.split(':');
-        correct(s, el.dataset.id, { title: v('title').value.trim(), location: { kind, id }, department: v('department').value || null, priority: v('priority').value, safety: v('safety').checked }, { by, at: now });
+        const task = v('task').value.trim();
+        correct(s, el.dataset.id, { title: `${task || taskOf(ticketById(s, el.dataset.id))}, ${locationLabel({ kind, id }, s.areas)}`, location: { kind, id }, department: v('department').value || null, priority: v('priority').value, safety: v('safety').checked }, { by, at: now });
+        const t = ticketById(s, el.dataset.id);
+        if (task) t.task = task;
         ui.editing = null;
         toast('Corrected. The history keeps what it was before.');
+        return commit();
+      }
+      case 'room-filter': ui.roomFilter = el.dataset.f; return render();
+      case 'room': {
+        ui.room = el.dataset.loc;
+        if (isWide()) return render();
+        ui.sheet = { kind: 'room', loc: el.dataset.loc };
+        render();
+        return openSheet(roomPanel(el.dataset.loc), { label: 'Room', panel: true, kind: 'room' });
+      }
+      case 'set-hk': {
+        const r = s.rooms.find((x) => x.number === el.dataset.room);
+        const before = r.hk;
+        r.hk = el.dataset.hk; r.updatedAt = now.toISOString();
+        s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: now.toISOString(), actor: by, auto: false, action: 'room_status', ticketId: null, messageId: null, detail: `Room ${r.number}: ${before} -> ${r.hk}` });
+        toast(`Room ${r.number} marked ${r.hk === 'dirty' ? 'needs cleaning' : 'ready'}`);
+        return commit();
+      }
+      case 'ho-edit': ui.hoEdit = !ui.hoEdit; render(); if (ui.hoEdit) $('#ho-text')?.focus(); return;
+      case 'ho-rebuild': ui.hoText = null; render(); toast('Rebuilt from the tickets'); return;
+      case 'ho-approve': {
+        const text = $('#ho-text').value.trim();
+        const d = approve(createDraft({ propertyId: s.hotelId, audience: 'staff', channel: 'whatsapp', kind: 'handover', toName: 'Next shift', body: text, by, at: now }), { by, role: 'manager', at: now });
+        s.outbox.push(d);
+        s.handovers = [{ id: d.id, shiftName: ui.handover.structured.shiftName, at: now.toISOString(), by, text }, ...(s.handovers || [])];
+        s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: now.toISOString(), actor: by, auto: false, action: 'handover_approved', ticketId: null, messageId: null, detail: ui.handover.structured.shiftName });
+        ui.hoEdit = false;
         commit();
+        shareSheet('Handover approved. Share it', text);
         return;
       }
-      case 'example': ui.create = { text: EXAMPLES[+el.dataset.i], draft: draftFromManager(s, EXAMPLES[+el.dataset.i], now), result: null }; return render();
-      case 'create-approve': {
-        const d = { ...ui.create.draft };
-        const lv = $('#c-loc').value;
-        if (lv) { const [kind, id] = lv.split(':'); d.location = { kind, id }; }
-        d.department = $('#c-dept').value || null;
-        d.title = $('#c-title').value.trim() || d.title;
-        const due = $('#c-due').value;
-        if (!d.location) { toast('Choose where it is first'); return; }
-        const r = confirmDraft(s, d, { by, at: now, assignee: $('#c-who').value || null, message: $('#c-msg').value, priority: $('#c-prio').value, deadline: due ? new Date(due).toISOString() : null });
-        ui.create = { text: '', draft: null, result: r };
-        commit();
-        return;
-      }
+      case 'nt-save': return createFromNew(false);
+      case 'nt-send': return createFromNew(true);
+      case 'nt-another': ui.nt = freshNt(); return render();
+      case 'nt-open': ui.sel = el.dataset.id; ui.tab = 'open'; ui.dept = 'all'; ui.q = ''; location.hash = '#board'; setTimeout(() => openTicket(el.dataset.id), 0); return;
       case 'imp-src': ui.imp = { source: el.dataset.src, text: '', items: null, result: null }; return render();
       case 'imp-sample': ui.imp.text = IMP[ui.imp.source].sample(); ui.imp.items = null; ui.imp.result = null; return render();
       case 'imp-read': {
@@ -575,38 +791,9 @@ document.addEventListener('click', async (e) => {
         });
         ui.imp.items = null;
         monitor(s, now);
-        commit();
-        return;
+        return commit();
       }
-      case 'room': return openSheet(roomSheet(el.dataset.loc), { label: 'Room', panel: true });
-      case 'set-hk': {
-        const r = s.rooms.find((x) => x.number === el.dataset.room);
-        const before = r.hk;
-        r.hk = el.dataset.hk; r.updatedAt = now.toISOString();
-        s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: now.toISOString(), actor: by, auto: false, action: 'room_status', ticketId: null, messageId: null, detail: `Room ${r.number}: ${before} -> ${r.hk}` });
-        commit();
-        sheetBody().innerHTML = roomSheet('room:' + r.number);
-        toast(`Room ${r.number} marked ${r.hk}`);
-        return;
-      }
-      case 'create-here': {
-        const [kind, id] = el.dataset.loc.split(':');
-        ui.create = { text: kind === 'room' ? `Room ${id}: ` : `${locationLabel({ kind, id }, s.areas)}: `, draft: null, result: null };
-        closeSheet();
-        return; // the link itself goes to #create
-      }
-      case 'shift': ui.shift = el.dataset.shift; ui.hoText = null; return render();
-      case 'ho-rebuild': ui.hoText = null; render(); toast('Rebuilt from the tickets'); return;
-      case 'ho-approve': {
-        const text = $('#ho-text').value.trim();
-        const d = approve(createDraft({ propertyId: s.hotelId, audience: 'staff', channel: 'whatsapp', kind: 'handover', toName: 'Next shift', body: text, by, at: now }), { by, role: 'manager', at: now });
-        s.outbox.push(d);
-        s.handovers = [{ id: d.id, shiftName: ui.handover.structured.shiftName, at: now.toISOString(), by, text }, ...(s.handovers || [])];
-        s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: now.toISOString(), actor: by, auto: false, action: 'handover_approved', ticketId: null, messageId: null, detail: ui.handover.structured.shiftName });
-        commit();
-        shareSheet('Handover approved. Share it', text);
-        return;
-      }
+      case 'set-open': closeSheet(); if (route().page !== 'settings') location.hash = '#settings/' + el.dataset.k; else ctx.openSettingsDrawer(el.dataset.k); return;
       default: return settingsClick(e);
     }
   } catch (err) {
@@ -616,11 +803,33 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('tr[data-act]')) e.target.click();
 });
+// Closing a drawer: forget it, and leave a settings deep link so a reload does not reopen it.
+document.addEventListener('click', (e) => {
+  if (e.target.classList?.contains('sheet-bg') || e.target.closest?.('[data-close]')) {
+    ui.sheet = null;
+    if (/^#settings\//.test(location.hash)) history.replaceState(null, '', '#settings');
+  }
+}, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { ui.sheet = null; if (/^#settings\//.test(location.hash)) history.replaceState(null, '', '#settings'); } });
+
+function onRoute() {
+  closeSheet();
+  ui.sheet = null;
+  ui.reassign = null;
+  const r = route();
+  if (r.page === 'new' && r.q.get('loc')) ui.nt = freshNt(r.q.get('loc'));
+  if (r.page === 'new' && ui.nt?.result && !r.q.get('loc')) { /* keep the result card */ }
+  render();
+  window.scrollTo(0, 0);
+  if (r.needs) openNeeds(null);
+  if (r.page === 'settings' && r.sub && SETTINGS_KEYS.includes(r.sub)) ctx.openSettingsDrawer(r.sub);
+}
 
 // ---------------------------------------------------------------- boot
 $('#logo').insertAdjacentHTML('afterbegin', logoMark);
-$('#reset').addEventListener('click', () => { ctx.S = store.reset(); ui.panel = null; closeSheet(); toast('The demo hotel is back to the start'); });
-window.addEventListener('hashchange', () => { ui.panel = null; closeSheet(); render(); window.scrollTo(0, 0); });
+$('#newbtn').innerHTML = `${icon('plus')}<span class="full">New ticket</span><span class="short">New</span>`;
+$('#reset').addEventListener('click', () => { ctx.S = store.reset(); ui.sel = null; ui.room = null; ui.nt = null; ui.hoText = null; closeSheet(); toast('The demo hotel is back to the start'); });
+window.addEventListener('hashchange', onRoute);
 store.subscribe((s) => { ctx.S = s; render(); });
 ctx.S = store.load();
 monitor(ctx.S, new Date());
@@ -635,8 +844,8 @@ try {
     const d = JSON.parse(raw);
     const chat = parseChatExport(d.text || '');
     ui.imp = { source: chat.length ? 'whatsapp' : 'paper', text: d.text || '', items: chat.length ? chat : importItems('paper', d.text || ''), result: null };
-    render();
   }
 } catch { /* private mode */ }
+onRoute();
 const open = new URLSearchParams(location.search).get('ticket');
 if (open) openTicket(open);

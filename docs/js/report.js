@@ -3,6 +3,9 @@
 import * as store from './store.js';
 import { ingest } from '../core/conversation.js';
 import { monitor } from '../core/monitor.js';
+import { logoMark } from './icons.js';
+
+document.getElementById('logo')?.insertAdjacentHTML('afterbegin', logoMark);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 const $ = (s) => document.querySelector(s);
@@ -39,6 +42,6 @@ $('#f').addEventListener('submit', (e) => {
   monitor(S, new Date());
   store.save();
   $('#f').hidden = true;
-  $('#done').innerHTML = `<div class="card fade-in" style="border-color:var(--teal)"><div class="label">Sent</div><p style="margin:0 0 10px"><b>${esc(out.outcome || 'Got it.')}</b></p><p class="muted" style="margin:0">The manager's board has it. You can close this page.</p><button class="btn block" id="again" style="margin-top:12px">Report another</button></div>`;
+  $('#done').innerHTML = `<div class="card fade-in" style="border-color:var(--sage-2)"><div class="label">Sent</div><p style="margin:0 0 10px"><b>${esc(out.outcome || 'Got it.')}</b></p><p class="muted" style="margin:0">The manager's board has it. You can close this page.</p><button class="btn block" id="again" style="margin-top:12px">Report another</button></div>`;
   $('#again').onclick = () => location.reload();
 });

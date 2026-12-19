@@ -4,8 +4,8 @@
   "start_url": "app.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f1e8",
-  "theme_color": "#1f4e4a",
+  "background_color": "#f6efe3",
+  "theme_color": "#2c4733",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }],
   "share_target": {
     "action": "share-target",

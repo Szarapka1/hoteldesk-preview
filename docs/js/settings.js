@@ -1,11 +1,12 @@
 // settings.js: the Settings page. Everything a manager configures, in one place.
 import { icon } from './icons.js';
-import { ctx, esc, $, ago, dayTime, me, signedInUser, actorName, avatar, toast, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js';
+import { ctx, esc, $, ago, dayTime, hhmm, me, signedInUser, actorName, avatar, toast, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js';
 import * as store from './store.js';
 import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js';
 import { APP_ROLES, grant, revoke } from '../core/access.js';
 import { monitor } from '../core/monitor.js';
 import { openAttention } from '../core/conversation.js';
+import { connectionStatus } from '../core/channels.js';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -13,49 +14,21 @@ ui.wa = ui.wa || { step: 'intro', sure: false };
 ui.actFilter = ui.actFilter || 'all';
 const commit = () => store.save();
 
-const SECTIONS = [
-  ['hotel', 'Hotel and rooms', 'rooms', 'Name, rooms, common areas'],
-  ['people', 'Employee directory', 'user', 'Who is in the group chat'],
-  ['roles', 'Roles and departments', 'key', 'Teams, and who may take over whose jobs'],
-  ['connections', 'Group-chat connections', 'chat', 'WhatsApp via the Bridge or a hotel phone, chats Nudge may read'],
-  ['backup', 'Staff report link and QR sticker', 'qr', 'Backups that work without WhatsApp'],
-  ['automation', 'Nudge automation', 'spark', 'What Nudge does by itself, what waits for you'],
-  ['signoff', 'Ticket sign-off rules', 'shield', 'Routine work, safety-critical repairs'],
-  ['approvals', 'Approval requirements', 'check', 'When Nudge asks instead of acting'],
-  ['monitoring', 'Channel monitoring', 'wifi', 'Is the chat still coming through?'],
-  ['permissions', 'Data permissions', 'lock', 'Who can see and manage this hotel'],
-  ['activity', 'Activity history', 'clock', 'Every change, automatic or by a person'],
-  ['import', 'Import a chat or list', 'share', 'Exported chats, paper lists, emails, call notes'],
-  ['subscription', 'Subscription', 'tickets', 'Plan and billing'],
-  ['support', 'Support', 'bell', 'Help and contact'],
-  ['account', 'Account and demo', 'logout', 'Sign in, sign out, start the demo over'],
-];
-
-export function viewSettings(sub) {
-  if (sub === 'import') { location.hash = '#create/import'; return ''; }
-  const sec = SECTIONS.find((x) => x[0] === sub);
-  if (!sec) {
-    return `<div class="page-h"><div><h1>Settings</h1><p class="muted">${esc(S().name)}. Only the manager and people you authorise see this.</p></div></div>
-      <nav class="menu" aria-label="Settings">${SECTIONS.map(([k, l, ic, d]) => `<a href="${k === 'import' ? '#create/import' : '#settings/' + k}">${icon(ic)}<div><b>${esc(l)}</b><span>${esc(d)}</span></div>${icon('chev', 'i chev')}</a>`).join('')}</nav>`;
-  }
-  return `<a class="back" href="#settings">${icon('back')} Settings</a><h1>${esc(sec[1])}</h1>${PAGES[sub]()}`;
-}
-
 const staffDept = (d) => DEPARTMENTS[d]?.label || d;
 const toggle = (attr, on, label, { disabled = false, hint = '' } = {}) => `<label class="switch"><input type="checkbox" role="switch" ${attr} ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span><b>${esc(label)}</b>${hint ? `<br><small class="muted">${hint}</small>` : ''}</span></label>`;
 
 const HONEST = `<div class="card warn-card"><h3>${icon('alert')} How the chat is connected, plainly</h3><ul class="plain">
   <li>Turndown reads your team's WhatsApp group through a <b>linked device</b> (the Bridge, a small program on a computer at your hotel) or a <b>dedicated hotel phone</b>. This is not WhatsApp's official business connection.</li>
   <li><b>WhatsApp may not allow it.</b> It can limit or ban a number it does not like. Use a dedicated hotel number, never a personal one.</li>
-  <li>Turndown never assumes it can read every group: only the chats you tick below, and only while the link works. If WhatsApp ends the link, Nudge stops reading and tells you on the Live Board.</li>
+  <li>Turndown never assumes it can read every group: only the chats you tick below, and only while the link works. If WhatsApp ends the link, Nudge stops reading and tells you on the Board.</li>
   <li>Your team must be told that the work chat is read by Turndown.</li>
-  <li>If WhatsApp ever stops working, the backups still do: the <a href="#settings/backup">report link and QR sticker</a>, <a href="#create/import">importing an exported chat, list or email</a>, and <a href="#create">typing a ticket yourself</a>.</li></ul></div>`;
+  <li>If WhatsApp ever stops working, the backups still do: the report link and hotel QR (below and in the Staff chat panel), <a href="#new/import">importing an exported chat, list or email</a>, and <a href="#new">creating a ticket yourself</a>.</li></ul></div>`;
 
 function connState(c) {
   const quiet = c.lastSeen ? (Date.now() - new Date(c.lastSeen)) / 60000 : Infinity;
   if (c.status === 'paused') return ['high', 'Paused'];
   if (c.status === 'down' || quiet > (c.offlineMinutes || 10)) return ['urgent', 'Not coming through'];
-  return ['clean', 'Working'];
+  return ['clean', S().demo ? 'Working (demo)' : 'Working'];
 }
 
 const PAGES = {
@@ -92,9 +65,9 @@ const PAGES = {
   connections: () => {
     const s = S();
     s.chats = s.chats || [
-      { id: 'team', name: 'Harbour Inn team', members: 14, read: true },
-      { id: 'hk', name: 'Housekeeping', members: 6, read: true },
-      { id: 'social', name: 'Staff social chat', members: 22, read: false },
+      { id: 'team', name: 'Riverside staff chat', members: 8, read: true },
+      { id: 'hk', name: 'Housekeeping', members: 5, read: true },
+      { id: 'social', name: 'Staff social chat', members: 12, read: false },
     ];
     const w = ui.wa;
     let link;
@@ -105,9 +78,9 @@ const PAGES = {
       <p class="muted small">Preview: no real WhatsApp is connected from this page and nothing leaves this device.</p><button class="btn small ghost" data-sact="wa-scan">Pretend I scanned it</button>`;
     else link = `<p><span class="badge clean">Linked (example)</span> Read-only. Sending is off: every message is a draft you approve and send yourself.</p><button class="btn small ghost" data-sact="wa-unlink">Unlink</button>`;
     return `${HONEST}
-      <h2>Connected now</h2>
+      <h2>The link</h2>
       ${s.connections.map((c) => { const [cls, label] = connState(c); return `<div class="card"><div class="spread"><div><b>${esc(c.label)}</b><br><small class="muted">Last heard ${c.lastSeen ? ago(c.lastSeen) : 'never'} · reads: ${esc(s.chats.filter((x) => x.read).map((x) => x.name).join(', ') || 'nothing')}</small></div><span class="badge ${cls}">${label}</span></div>
-        <div class="row acts"><button class="btn small ghost" data-sact="conn-pause" data-id="${c.id}">${c.status === 'paused' ? 'Resume' : 'Pause'}</button><button class="btn small ghost" data-sact="conn-drop" data-id="${c.id}">${label === 'Working' ? 'Demo: pretend it dropped' : 'Demo: bring it back'}</button></div></div>`; }).join('')}
+        <div class="row acts"><button class="btn small ghost" data-sact="conn-pause" data-id="${c.id}">${c.status === 'paused' ? 'Resume' : 'Pause'}</button><button class="btn small ghost" data-sact="conn-drop" data-id="${c.id}">${label.startsWith('Working') ? 'Demo: pretend it dropped' : 'Demo: bring it back'}</button></div></div>`; }).join('')}
       <h2>Chats Nudge may read</h2><p class="muted">Only work chats. Private chats are never read. Untick a chat and Nudge stops reading it.</p>
       <div class="card stack-s">${s.chats.map((c) => toggle(`data-chat="${c.id}"`, c.read, c.name, { hint: `${c.members} members (example)` })).join('')}</div>
       <h2>Ways to connect</h2>
@@ -123,7 +96,7 @@ const PAGES = {
     return `<p class="muted">For when WhatsApp is down, a phone is lost, or someone would rather not use the group. No login, any language.</p>
       <div class="card"><h3>Staff report link</h3><p class="break">${esc(link)}</p><div class="row"><a class="btn small" href="report.html">Open it</a><button class="btn small ghost" data-sact="copy-link">Copy link</button></div></div>
       <div class="card"><h3>QR sticker</h3><p>Print it for the staff room and the housekeeping cart. Scanning opens the report link.</p><a class="btn small" href="sticker.html">Open the printable sticker</a></div>
-      <div class="card"><h3>Email and paper</h3><p>An email-in address is <b>not built yet</b>. Meanwhile paste emails, paper lists and call notes into <a href="#create/import">Import</a>.</p></div>`;
+      <div class="card"><h3>Email and paper</h3><p>An email-in address is <b>not built yet</b>. Meanwhile paste emails, paper lists and call notes into <a href="#new/import">Import</a>.</p></div>`;
   },
   automation: () => {
     const p = S().policy;
@@ -152,7 +125,7 @@ const PAGES = {
     const since = Date.now() - 24 * 3600e3;
     const by = {};
     for (const m of Object.values(s.messages)) if (new Date(m.at) > since) by[m.chat] = (by[m.chat] || 0) + 1;
-    return `<p class="muted">If updates stop arriving, the Live Board says so at once. Jobs reported in the chat meanwhile appear when it is back; staff can use the report link.</p>
+    return `<p class="muted">If updates stop arriving, the Board says so at once. Jobs reported in the chat meanwhile appear when it is back; staff can use the report link.</p>
       ${s.connections.map((c) => { const [cls, label] = connState(c); return `<div class="card"><div class="spread"><b>${esc(c.label)}</b><span class="badge ${cls}">${label}</span></div><small class="muted">Last heard ${c.lastSeen ? ago(c.lastSeen) : 'never'}. Warns you after ${c.offlineMinutes || 10} minutes of silence from the link itself.</small></div>`; }).join('')}
       <h2>Messages in the last 24 hours</h2><div class="card"><ul class="plain">${Object.entries(by).map(([k, v]) => `<li><b>${esc(k)}</b>: ${v}</li>`).join('') || '<li>None.</li>'}</ul></div>`;
   },
@@ -229,6 +202,7 @@ export async function settingsClick(e) {
   const audit = (action, detail) => s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: now.toISOString(), actor: by, auto: false, action, ticketId: null, messageId: null, detail });
   try {
     switch (el.dataset.sact) {
+      case 'open': if (location.hash !== '#settings/' + el.dataset.k) history.replaceState(null, '', '#settings/' + el.dataset.k); return ctx.openSettingsDrawer(el.dataset.k);
       case 'save-name': s.name = $('#set-name').value.trim() || s.name; audit('setting_changed', 'hotel name'); toast('Saved'); return commit();
       case 'add-area': {
         const label = $('#set-area').value.trim();
@@ -264,7 +238,7 @@ export async function settingsClick(e) {
         const working = c.status !== 'down' && (Date.now() - new Date(c.lastSeen)) / 60000 <= (c.offlineMinutes || 10);
         if (working) { c.lastSeen = new Date(now.getTime() - 25 * 60000).toISOString(); } else { c.status = 'ok'; c.lastSeen = now.toISOString(); }
         monitor(s, now);
-        toast(working ? 'Pretending the link went quiet: see the warning on the Live Board' : 'Back to normal');
+        toast(working ? 'Demo: pretending the link went quiet. See the warning on the Board' : 'Back to normal');
         return commit();
       }
       case 'net-code': ui.netCode = Array.from(crypto.getRandomValues(new Uint8Array(5))).map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase(); return ctx.render();
@@ -284,9 +258,96 @@ export async function settingsClick(e) {
       case 'actf': ui.actFilter = el.dataset.f; return ctx.render();
       case 'signout': sessionStorage.removeItem('turndown-user'); toast('Signed out'); return ctx.render();
       case 'reset': ctx.S = store.reset(); toast('The demo hotel is back to the start'); return;
+      case 'copy-invite': toast('Demo: there is no real staff chat, so there is no invite link to copy. A real hotel copies its own WhatsApp invite link here.'); return;
+      case 'copy-email': try { await navigator.clipboard.writeText(s.chatEmail || ''); toast('Copied. Demo address: email-in is not built yet'); } catch { toast(s.chatEmail || ''); } return;
+      case 'export-csv': {
+        const rows = [['ticket', 'where', 'task', 'status', 'assigned to', 'created', 'completed']];
+        for (const t of s.tickets) rows.push([t.no ? '#' + t.no : t.id, t.location ? (t.location.kind === 'room' ? 'Room ' + t.location.id : (s.areas.find((a) => a.id === t.location.id) || {}).label || t.location.id) : '', t.task || t.title, t.state, actorName(t.assignee), t.createdAt, t.doneAt || '']);
+        const csv = rows.map((r) => r.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.download = 'turndown-demo-tickets.csv';
+        document.body.appendChild(a); a.click(); a.remove();
+        audit('data_exported', 'tickets CSV');
+        toast('Exported the demo tickets as CSV, on this device only');
+        return commit();
+      }
       default:
     }
   } catch (err) { toast(err.message); }
 }
 
-export const attentionCount = () => openAttention(S()).length;
+
+// ---------------------------------------------------------------- the Settings page: six cards and the Staff chat panel
+export const SETTINGS_KEYS = ['hotel', 'staff', 'chat', 'rules', 'safety', 'billing'];
+const lastReceived = (s) => { const m = Object.values(s.messages).sort((a, b) => b.at.localeCompare(a.at))[0]; if (!m) return 'Nothing yet'; const today = new Date().toDateString() === new Date(m.at).toDateString(); return `${today ? 'Today' : new Date(m.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${hhmm(m.at)}`; };
+export function chatStatus(s) {
+  const c = s.connections[0] || {};
+  return connectionStatus({ demo: !!s.demo, status: c.status, lastSeen: c.lastSeen, offlineMinutes: c.offlineMinutes, heartbeatAt: c.heartbeatAt, bridgeStatus: c.bridgeStatus });
+}
+const onOff = (on) => `<span class="pill ${on ? 'sage' : ''}">${on ? 'On' : 'Off'}</span>`;
+function card(key, ic, title, desc, rows, btn = 'Edit') {
+  return `<article class="card scard" data-card="${key}"><div class="head"><span class="ic">${icon(ic)}</span><div><h3>${esc(title)}</h3><p>${esc(desc)}</p></div></div>
+    <div class="sum">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><span>${v}</span></div>`).join('')}</div>
+    <div class="foot"><button class="btn small ghost" type="button" data-sact="open" data-k="${key}">${esc(btn)}</button></div></article>`;
+}
+export function viewSettings() {
+  const s = S();
+  const n = (d) => s.staff.filter((x) => x.department === d).length;
+  const st = chatStatus(s);
+  const c = s.connections[0] || {};
+  const p = s.policy;
+  const floors = [...new Set(s.rooms.map((r) => r.floor))];
+  const nums = s.rooms.map((r) => r.number);
+  const cards = [
+    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel info, contact details and rooms.', [['Hotel', `${esc(s.name)}${s.demo ? ' (demo)' : ''}`], ['Rooms', `${s.rooms.length} rooms, ${esc(nums[0])} to ${esc(nums[nums.length - 1])}`], ['Floors and areas', `${floors.length} floors · ${s.areas.length} common areas`]]),
+    card('staff', 'users', 'Staff & assignments', 'Add staff, roles, and room or area assignments.', [['Staff', `${s.staff.length} staff`], ['Roles', `${n('management')} manager · ${n('housekeeping')} housekeeping · ${n('maintenance')} maintenance · ${n('front_desk')} front desk`]]),
+    card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${st.tone === 'ok' ? 'sage' : st.tone === 'warn' ? 'peach' : 'bad'}" data-conn-status>${esc(st.label)}</span>`], ['Last received', esc(lastReceived(s))], ['Bridge', s.demo ? 'Example only (demo)' : esc(c.label || 'Not paired')]]),
+    card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ['Pause', onOff(c.status === 'paused')]]),
+    card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} people`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
+    card('billing', 'card', 'Billing & help', 'Plan, usage, invoices and support.', [['Plan', s.demo ? 'Demo plan' : 'Not chosen'], ['Next bill date', 'None: billing is not built'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', 'No address yet']], 'Manage'),
+  ];
+  const report = new URL('report.html', location.href).href;
+  const mail = `mailto:?subject=${encodeURIComponent(`Join the ${s.name} staff chat`)}&body=${encodeURIComponent(`Hello,\n\nPlease join our staff chat for job updates, photos and new issues.\n\nIf WhatsApp is not working, you can report a problem here without logging in:\n${report}\n`)}`;
+  return `<div class="page-h"><div><h1>Settings</h1><p>Set up your hotel, team, chat, Nudge rules and access.</p></div></div>
+    <div class="set-grid">
+      <div class="cards6">${cards.join('')}</div>
+      <aside class="card chatpanel" aria-label="Staff chat">
+        <h2>${icon('chat')} Staff chat</h2>
+        <p class="small" style="margin:0">The authorised staff chat where your team sends updates, photos and new issues to Turndown.</p>
+        <div class="sec"><h3>Invite staff to the chat</h3><p class="small muted">Share the join link, or use the hotel QR as a fallback.</p>
+          <div class="row"><button class="btn small" type="button" data-sact="copy-invite">${icon('link')} Copy invite link</button><a class="btn small ghost" href="${esc(mail)}">${icon('mail')} Email invite</a></div></div>
+        <div class="sec"><h3>Hotel QR (fallback)</h3><div class="qrbox"><span class="qr"><img src="img/qr-report.svg" alt="QR code to the staff report page"></span><div><p class="small" style="margin:0 0 8px">Staff scan it to report a problem without WhatsApp. No app, no login.</p><a class="btn small ghost" href="img/qr-report.svg" download="turndown-hotel-qr.svg">${icon('download')} Download QR</a></div></div></div>
+        <div class="sec health"><h3>Connection health</h3>
+          <div><span>Status</span><span class="row tight"><i class="dot ${st.tone === 'ok' ? '' : st.tone === 'warn' ? 'warn' : 'bad'}"></i><b>${esc(st.label)}</b>${s.demo ? '<span class="pill demo">Demo</span>' : ''}</span></div>
+          <div><span>Last received</span><span>${esc(lastReceived(s))}</span></div>
+          <div><span>Incoming source</span><span>Staff chat (authorised WhatsApp)</span></div>
+          ${s.demo ? '<p class="muted small" style="margin:6px 0 0">Demo: no WhatsApp is connected. A real hotel sees this from its Bridge heartbeat only.</p>' : ''}</div>
+        <div class="sec"><h3>Backup options</h3>
+          <div class="copyrow"><span class="small" style="font-weight:600">Email</span><code>${esc(s.chatEmail || 'not set')}</code><button class="btn small ghost" data-sact="copy-email">${icon('copy')} Copy</button></div>
+          <p class="muted small" style="margin:4px 0 10px">Demo address: an email-in address is not built yet.</p>
+          <div class="copyrow"><span class="small" style="font-weight:600">Hotel QR</span><code>report.html</code><a class="btn small ghost" href="img/qr-report.svg" download="turndown-hotel-qr.svg">${icon('download')} Download</a></div>
+          <p class="small" style="margin:8px 0 0"><a href="sticker.html">Printable sticker</a> · <a href="report.html">Open the report page</a></p></div>
+      </aside>
+    </div>`;
+}
+
+const DRAWERS = {
+  hotel: ['Hotel details & room list', () => PAGES.hotel()],
+  staff: ['Staff & assignments', () => PAGES.people() + '<h2 style="margin-top:22px">Teams and who may take over</h2>' + PAGES.roles()],
+  chat: ['Chat connection', () => {
+    const st = chatStatus(S());
+    return `<div class="card flat"><div class="spread"><b>Status</b><span class="pill ${st.tone === 'ok' ? 'sage' : st.tone === 'warn' ? 'peach' : 'bad'}">${esc(st.label)}</span></div><p class="muted small" style="margin:8px 0 0">${S().demo ? 'This is the demo hotel, so the status is labelled demo. ' : ''}A real hotel's status comes only from its Bridge heartbeat: it says Connected only when the Bridge has reported in within the last 3 minutes and WhatsApp is linked.</p></div>`
+      + PAGES.connections()
+      + `<h2>Test with a throwaway number</h2><div class="card flat"><p style="margin:0">Before any real hotel, the Bridge must be tested on a spare WhatsApp number that nobody depends on. <b>Not done yet</b>: it needs that number. Nothing on this page links a real WhatsApp.</p></div>`
+      + '<h2>Monitoring</h2>' + PAGES.monitoring() + '<h2>Backups that work without WhatsApp</h2>' + PAGES.backup();
+  }],
+  rules: ['Nudge rules', () => PAGES.automation() + '<h2 style="margin-top:22px">Sign-off rules</h2>' + PAGES.signoff() + '<h2 style="margin-top:22px">When Nudge asks you</h2>' + PAGES.approvals()],
+  safety: ['Safety & audit', () => `<div class="card flat"><div class="spread"><div><b>Export (CSV)</b><br><small class="muted">Every ticket in this demo, downloaded on this device.</small></div><button class="btn small" data-sact="export-csv">${icon('download')} Export</button></div></div>` + '<h2 style="margin-top:18px">Who can see this hotel</h2>' + PAGES.permissions() + '<h2 style="margin-top:22px">Activity log</h2>' + PAGES.activity()],
+  billing: ['Billing & help', () => PAGES.subscription() + '<h2 style="margin-top:18px">Help</h2>' + PAGES.support() + '<h2 style="margin-top:18px">Account and demo</h2>' + PAGES.account()],
+};
+export function settingsDrawer(key) {
+  const d = DRAWERS[key];
+  if (!d) return '';
+  return `<p class="eyebrow">Settings</p><h1 style="font-size:1.5rem">${esc(d[0])}</h1><div class="drawer-body" data-drawer="${key}">${d[1]()}</div>`;
+}

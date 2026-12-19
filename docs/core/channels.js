@@ -55,3 +55,24 @@ export function handSendLinks({ phone, body, email }) {
   if (email) out.push({ id: 'email', label: 'Email', href: `mailto:${email}?body=${text}` });
   return out;
 }
+
+// What the manager is told about the staff chat connection. The honesty rule:
+//  - the demo hotel says "Connected (demo)" (never plain "Connected"), because nothing real is linked;
+//  - a real hotel's status comes ONLY from the Bridge heartbeat (public.bridges.last_seen_at and state; online = within 3 minutes, as bridge.sql);
+//    it says "Connected" only when a heartbeat arrived within `freshMinutes` and the Bridge reports itself linked.
+// conn: { demo, status, lastSeen (demo: last message), heartbeatAt, bridgeStatus }
+export function connectionStatus(conn = {}, now = new Date(), { freshMinutes = 3 } = {}) {
+  const t = new Date(now).getTime();
+  const mins = (iso) => (iso ? (t - new Date(iso).getTime()) / 60000 : Infinity);
+  if (conn.demo) {
+    if (conn.status === 'paused') return { state: 'paused', label: 'Paused (demo)', tone: 'warn' };
+    if (conn.status === 'down' || mins(conn.lastSeen) > (conn.offlineMinutes || 10)) return { state: 'down', label: 'Not receiving (demo)', tone: 'bad' };
+    return { state: 'connected', label: 'Connected (demo)', tone: 'ok' };
+  }
+  if (conn.status === 'paused') return { state: 'paused', label: 'Paused', tone: 'warn' };
+  if (!conn.heartbeatAt) return { state: 'none', label: 'Not connected', tone: 'bad', detail: 'No Bridge has reported in for this hotel.' };
+  const age = mins(conn.heartbeatAt);
+  if (age > freshMinutes) return { state: 'stale', label: 'No heartbeat', tone: 'bad', detail: `Last heartbeat ${Math.round(age)} min ago.` };
+  if (conn.bridgeStatus && conn.bridgeStatus !== 'linked') return { state: 'unlinked', label: conn.bridgeStatus === 'logged_out' ? 'WhatsApp unlinked' : 'Bridge running, WhatsApp not linked', tone: 'warn' };
+  return { state: 'connected', label: 'Connected', tone: 'ok' };
+}

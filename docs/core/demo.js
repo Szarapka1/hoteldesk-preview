@@ -1,125 +1,131 @@
-// demo.js: a clearly labelled DEMO hotel. Every person, number and message is invented
-// (phone numbers are in the 555-01xx range reserved for fiction). Used by the web app's demo mode and by tests.
-// The conversation is run through the real engine, so what the demo shows is what the code does.
-import { createHotel, ingest, signOff, NUDGE } from './conversation.js';
+// demo.js: the clearly labelled DEMO hotel, "Riverside Hotel" (24 rooms, 1 to 24, on three floors, and six
+// common areas). Every person, number and message is invented (phone numbers are in the 555-01xx range reserved
+// for fiction). Nothing here is a real hotel, guest or worker.
+// The day is built by running the conversation through the real engine (ingest), plus the manager's own actions
+// through the same functions the app uses (confirmDraft, managerAssign), so what the demo shows is what the code does.
+import { createHotel, ingest, signOff, managerAssign, NUDGE } from './conversation.js';
+import { draftFromManager, confirmDraft } from './create.js';
 import { monitor } from './monitor.js';
 import { defaultPolicy } from './policy.js';
 
-export const DEMO_HOTEL_ID = 'demo-harbour-inn';
-export const DEMO_HOTEL_NAME = 'Harbour Inn (demo)';
-export const DEMO_CHAT = 'Harbour Inn team (WhatsApp group)';
+export const DEMO_HOTEL_ID = 'demo-riverside';
+export const DEMO_HOTEL_NAME = 'Riverside Hotel';
+export const DEMO_CHAT = 'Riverside staff chat (WhatsApp, demo)';
 
-// k = which shift team: 0 is on now, 1 and 2 are off.
-export const DEMO_STAFF = [
-  ['hk1', 'Maria Lopez', 'housekeeping', 'es', 0, '#4f7d5e'],
-  ['hk2', 'Ana Silva', 'housekeeping', 'pt', 0, '#6d8f5a'],
-  ['hk3', 'Joon Park', 'housekeeping', 'en', 1, '#5a7f8f'],
-  ['mt1', 'Luis Ortega', 'maintenance', 'es', 0, '#3c6a8a'],
-  ['mt2', 'Sam Fortin', 'maintenance', 'fr', 0, '#2c6a64'],
-  ['mt3', 'Ravi Nair', 'maintenance', 'en', 2, '#4a5f7a'],
-  ['fd1', 'Priya Shah', 'front_desk', 'en', 0, '#b9863b'],
-  ['fd2', 'Tom Becker', 'front_desk', 'de', 1, '#a7752f'],
-  ['kt1', 'Dario Rossi', 'kitchen', 'it', 0, '#8a6a3c'],
-  ['mg1', 'Helen Ward', 'management', 'en', 0, '#6d4a6b'],
-  ['mg2', 'Odile Marchand', 'management', 'fr', 2, '#7a4f5f'],
+// The common areas, in the order the Rooms page shows them on the ground floor.
+export const RIVERSIDE_AREAS = [
+  { id: 'reception', label: 'Lobby', words: ['lobby', 'reception', 'front desk', 'entrance', 'recepcion', 'vestibulo', 'accueil', 'recepcao', 'saguao', 'rezeption', 'empfang', 'foyer', 'ricevimento', 'atrio'] },
+  { id: 'restaurant', label: 'Restaurant', words: ['restaurant', 'dining room', 'breakfast room', 'kitchen', 'restaurante', 'cocina', 'cuisine', 'cozinha', 'kuche', 'ristorante', 'cucina'] },
+  { id: 'gym', label: 'Gym', words: ['gym', 'fitness', 'gimnasio', 'salle de sport', 'academia', 'fitnessraum', 'palestra'] },
+  { id: 'pool', label: 'Pool', words: ['pool', 'swimming pool', 'piscina', 'piscine', 'schwimmbad'] },
+  { id: 'laundry', label: 'Laundry', words: ['laundry', 'laundry room', 'lavanderia', 'buanderie', 'blanchisserie', 'wascherei', 'waschkuche'] },
+  { id: 'back_office', label: 'Back Office', words: ['back office', 'office', 'oficina', 'bureau', 'escritorio', 'buro', 'ufficio'] },
 ];
 
-const TYPES = ['Queen', 'King', 'Twin', 'Queen', 'King', 'Twin', 'Queen', 'King', 'Accessible', 'Suite'];
-function rng(seed) { let s = seed; return () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648); }
+// [id, name, department, language, shift, colour]. Shift: 'day' started about six hours ago, 'maint' about one.
+export const DEMO_STAFF = [
+  ['mg1', 'Sophie Grant', 'management', 'en', 'day', '#2f4a3a'],
+  ['hk1', 'Maria Lopez', 'housekeeping', 'es', 'day', '#b8664a'],
+  ['hk2', 'Jamie Chen', 'housekeeping', 'en', 'day', '#7a8f5c'],
+  ['hk3', 'Ana Silva', 'housekeeping', 'pt', 'day', '#c48a5a'],
+  ['hk4', 'Joon Park', 'housekeeping', 'en', 'day', '#5f7f7a'],
+  ['mt1', 'Marco Rossi', 'maintenance', 'it', 'maint', '#3f5f4a'],
+  ['mt2', 'Sam Fortin', 'maintenance', 'fr', 'maint', '#6b5a7a'],
+  ['fd1', 'Priya Shah', 'front_desk', 'en', 'day', '#a7752f'],
+];
 
+const TYPES = ['Queen', 'King', 'Twin', 'Queen', 'King', 'Twin', 'Accessible', 'Suite'];
 export function demoRooms() {
-  const rand = rng(7);
   const rooms = [];
-  for (let n = 1; n <= 40; n++) {
-    const occupied = rand() < 0.6;
-    const x = rand();
-    const hk = occupied ? (x < 0.5 ? 'dirty' : 'clean') : x < 0.35 ? 'dirty' : x < 0.75 ? 'clean' : 'inspected';
-    rooms.push({ number: String(n), floor: Math.ceil(n / 10), type: TYPES[(n - 1) % 10], hk, occupied, dnd: false, updatedAt: null });
+  const cleaning = new Set(['3', '6', '11', '15', '20', '23']);
+  for (let n = 1; n <= 24; n++) {
+    const number = String(n);
+    rooms.push({ number, floor: Math.ceil(n / 8), type: TYPES[(n - 1) % 8], hk: cleaning.has(number) ? 'dirty' : n % 5 === 0 ? 'inspected' : 'clean', occupied: n % 3 !== 0, dnd: false, updatedAt: null });
   }
-  Object.assign(rooms[35 - 1], { hk: 'out_of_service', occupied: false, note: 'Guest moved out: socket repair' });
-  Object.assign(rooms[7 - 1], { hk: 'dirty', occupied: false });
   return rooms;
 }
 
 function shiftsFor(now) {
   const hh = (h) => String(((Math.floor(h) % 24) + 24) % 24).padStart(2, '0') + ':00';
-  const start = new Date(now).getHours() - 6;
-  return (k) => ({ start: hh(start + k * 8), end: hh(start + k * 8 + 8) });
+  const h = new Date(now).getHours();
+  return { day: { start: hh(h - 6), end: hh(h + 2) }, maint: { start: hh(h - 1), end: hh(h + 7) } };
 }
 
-export function demoStaff(now) {
+export function demoStaff(now = new Date()) {
   const sh = shiftsFor(now);
-  return DEMO_STAFF.map(([id, name, department, lang, k, color], i) => ({ id, name, department, lang, color, shift: sh(k), phone: '+1604555' + String(101 + i).padStart(4, '0'), active: true, lead: id === 'hk1' || id === 'mt1' }));
+  return DEMO_STAFF.map(([id, name, department, lang, k, color], i) => ({ id, name, department, lang, color, shift: sh[k], phone: '+1604555' + String(101 + i).padStart(4, '0'), active: true, lead: id === 'hk1' || id === 'mt1' }));
 }
 
 export const DEMO_USERS = [
-  { id: 'u1', name: 'Helen Ward', email: 'helen@harbourinn.example', role: 'owner', hotelId: DEMO_HOTEL_ID, departments: [] },
-  { id: 'u2', name: 'Odile Marchand', email: 'odile@harbourinn.example', role: 'manager', hotelId: DEMO_HOTEL_ID, departments: [] },
-  { id: 'u3', name: 'Maria Lopez', email: 'maria@harbourinn.example', role: 'supervisor', hotelId: DEMO_HOTEL_ID, departments: ['housekeeping'] },
-  { id: 'u4', name: 'Priya Shah', email: 'priya@harbourinn.example', role: 'viewer', hotelId: DEMO_HOTEL_ID, departments: [] },
+  { id: 'u1', name: 'Sophie Grant', email: 'sophie@riverside.example', role: 'owner', hotelId: DEMO_HOTEL_ID, departments: [] },
+  { id: 'u2', name: 'Daniel Brooks', email: 'daniel@riverside.example', role: 'manager', hotelId: DEMO_HOTEL_ID, departments: [] },
+  { id: 'u3', name: 'Maria Lopez', email: 'maria@riverside.example', role: 'supervisor', hotelId: DEMO_HOTEL_ID, departments: ['housekeeping'] },
 ];
 
-// [minutes ago, sender id, text, extra]
-export const DEMO_HISTORY = [
-  // Past weeks (for room history, photos and the recurring fault in room 12).
-  [24 * 1440, 'hk1', 'room 12 AC not working', {}], [24 * 1440 - 70, 'mt1', '12 AC fixed, filter cleaned', { photo: { name: 'IMG_1880.jpg' } }],
-  [9 * 1440, 'fd1', 'AC broken room 12, guest complaining', {}], [9 * 1440 - 50, 'mt2', 'AC 12 fixed again', { photo: { name: 'IMG_2011.jpg' } }],
-  [40 * 1440, 'hk2', 'toilet blocked room 27', {}], [40 * 1440 - 30, 'mt1', '27 toilet unblocked, done', {}],
-  [15 * 1440, 'fd1', 'room 3 TV remote not working', {}], [15 * 1440 - 20, 'mt2', 'room 3 remote replaced', {}],
-];
-
-export const DEMO_TODAY = [
-  [300, 'mg1', 'Pool gate latch is broken, needs fixing in 2 hours before the pool opens', {}],
-  [240, 'fd1', 'Good morning team ☀️', {}],
-  [232, 'hk1', 'Habitación 12 el aire acondicionado no funciona, el huésped se queja', {}],
-  [229, 'mt2', "J'arrive", {}],
-  [215, 'hk2', 'quarto 33 vazamento no banheiro, água no chão', { photo: { name: 'IMG_2093.jpg' } }],
-  [212, 'fd1', 'Guest in 33 just called, water all over the bathroom floor', {}],
-  [205, 'mt1', 'voy a la 33', {}],
-  [200, 'hk2', 'quarto 9 sem água quente', {}],
-  [190, 'mt2', '12 compressor is dead, waiting for the part', {}],
-  [182, 'mt1', 'I can take room 12, I have a spare compressor in the van', {}],
-  [176, 'mt1', 'working on 12 now, compressor going in', {}],
-  [170, 'kt1', 'Cucina: la lavastoviglie non funziona', {}],
-  [160, 'hk1', 'Room 14 towel rail is loose', {}],
-  [150, 'hk2', 'Room 21 replaced the reading light', {}],
-  [140, 'fd1', 'Room 35 socket by the desk is sparking, guest moved to room 36', {}],
-  [128, 'mt1', 'voy a la 35', {}],
-  [110, 'hk1', 'habitación 7 limpia', {}],
-  [100, 'mt1', '', { photo: { name: 'IMG_2101.jpg' } }],
-  [95, 'mt1', '35 socket replaced, all working', { photo: { name: 'IMG_2104.jpg' } }],
-  [85, 'mt1', '33 fixed, pipe joint resealed', { photo: { name: 'IMG_2107.jpg' } }],
-  [75, 'fd1', 'guest in 18 says the TV remote does not work', {}],
-  [70, 'mt2', 'chambre 9 eau chaude réparée', {}],
-  [65, 'fd1', 'guest in 16 wants extra towels please', {}],
-  [60, 'fd1', 'can someone look at the thing in the lobby', {}],
-  [55, 'hk2', 'towels in 16 done', {}],
-  [50, 'hk1', 'I can fix the TV remote in 18, I have spare batteries', {}],
-  [45, 'hk2', 'Laundry: dryer 2 is broken', {}],
-  [40, 'hk1', 'la 9 todavía sin agua caliente, el huésped llamó otra vez', {}],
-  [35, 'fd1', 'guest in room 4 needs extra pillows', {}],
-  [30, 'kt1', 'grazie', {}],
-  [28, 'mt2', 'laundry dryer: started, the belt is worn', {}],
-  [25, 'fd1', 'Corridor floor 3 light out near the lift', { source: 'web', chat: 'Staff report link' }],
-  [20, 'hk2', '', { voice: { seconds: 14 } }],
+// Earlier weeks: room 12's air conditioning keeps failing, and some ordinary history for the room panels.
+// [days ago, minutes later, reporter, report, fixer, fix text, photo]
+const HISTORY = [
+  [21, 70, 'hk1', 'room 12 AC not working', 'mt1', '12 AC fixed, filter cleaned', 'IMG_1880.jpg'],
+  [9, 50, 'fd1', 'AC broken room 12, guest complaining', 'mt2', 'AC 12 fixed again, reset the unit', 'IMG_2011.jpg'],
+  [33, 30, 'hk3', 'toilet blocked room 22', 'mt1', '22 toilet unblocked, done', null],
+  [15, 20, 'fd1', 'room 3 TV remote not working', 'mt2', 'room 3 remote replaced', null],
+  [12, 40, 'hk2', 'room 9 tap dripping', 'mt1', 'room 9 tap washer replaced', 'IMG_2050.jpg'],
 ];
 
 export function makeDemoHotel(now = new Date()) {
   const s = createHotel({
-    hotelId: DEMO_HOTEL_ID, name: DEMO_HOTEL_NAME, staff: demoStaff(now), rooms: demoRooms(), policy: defaultPolicy(), users: DEMO_USERS,
+    hotelId: DEMO_HOTEL_ID, name: DEMO_HOTEL_NAME, staff: demoStaff(now), rooms: demoRooms(), areas: RIVERSIDE_AREAS, policy: defaultPolicy(), users: DEMO_USERS, firstTicketNo: 1001,
     connections: [
-      { id: 'bridge1', kind: 'bridge', label: 'WhatsApp via the Bridge (office PC)', chat: DEMO_CHAT, status: 'ok', lastSeen: new Date(now.getTime() - 60000).toISOString(), offlineMinutes: 10 },
+      { id: 'bridge1', kind: 'bridge', label: 'Staff chat (authorised WhatsApp)', chat: DEMO_CHAT, status: 'ok', lastSeen: new Date(now.getTime() - 60000).toISOString(), offlineMinutes: 10 },
     ],
   });
   s.demo = true;
+  s.chatEmail = 'updates@riverside.turndown.demo';
   const ago = (m) => new Date(now.getTime() - m * 60000);
   let n = 0;
-  const say = ([m, from, text, extra]) => ingest(s, { id: 'wa' + (++n), hotelId: s.hotelId, chat: extra.chat || DEMO_CHAT, from, at: ago(m), text, source: extra.source || 'whatsapp', ...extra });
-  const hist = [...DEMO_HISTORY].sort((a, b) => b[0] - a[0]);
-  for (const h of hist) say(h);
-  // The manager signed off the old repairs that were not routine.
+  const say = (m, from, text, extra = {}) => {
+    const id = 'wa' + (++n);
+    ingest(s, { id, hotelId: s.hotelId, chat: extra.chat || DEMO_CHAT, from, at: ago(m), text, source: extra.source || 'whatsapp', ...extra });
+    return id;
+  };
+  // The manager's own work, through the same functions as the New ticket screen.
+  const managerTicket = (m, text, { what, staffId, message, category, department }) => {
+    const d = draftFromManager(s, text, ago(m));
+    if (category) d.category = category;
+    if (department) d.department = department;
+    if (d.priority === 'low') d.priority = 'normal';
+    d.title = `${what}, ${d.title.split(', ').pop()}`;
+    return confirmDraft(s, d, { by: 'u1', at: ago(m), assignee: staffId, message, task: what });
+  };
+
+  for (const [days, later, who, report, fixer, fix, photo] of HISTORY) {
+    say(days * 1440, who, report);
+    say(days * 1440 - later, fixer, fix, photo ? { photo: { name: photo } } : {});
+  }
   for (const t of s.tickets) if (t.state === 'done') signOff(s, t.id, { by: 'u1', at: new Date(new Date(t.doneAt).getTime() + 3 * 3600e3), note: 'checked on the walk-round' });
-  for (const t of DEMO_TODAY) say(t);
+
+  // Today. Ticket numbers continue from the hotel's own sequence (the towel rail is #1042, the tap #1043).
+  s.nextNo = 1039;
+  say(240, 'hk1', 'Buenos días equipo ☀️');
+  say(205, 'hk1', 'Habitación 16 la ducha gotea');
+  say(150, 'fd1', 'guest in room 21 wants extra pillows');
+  say(130, 'fd1', 'Lobby door handle is loose');
+  // Nobody from maintenance was on shift yet: the manager gives the shower to Sam; the lobby handle is still waiting.
+  managerAssign(s, s.tickets.find((t) => t.room === '16' && t.state === 'open').id, 'mt2', { by: 'u1', at: ago(125) });
+  managerTicket(118, 'Tighten towel rail room 14', { what: 'Tighten towel rail', staffId: 'mt1', message: 'Please fix the loose towel rail in room 14.' });
+  say(90, 'mt2', 'chambre 16 je commence, la douche');
+  say(65, 'mt1', 'Tightened. All done.', { photo: { name: 'IMG_3102.jpg' } });
+  const tap = say(60, 'mt1', 'Leaking tap room 9.', { photo: { name: 'IMG_3107.jpg' } });
+  say(55, 'hk3', 'quarto 7 precisa de toalhas');
+  say(50, 'fd1', 'I can take the towels up to room 7');
+  say(40, 'hk4', 'Gym needs fresh towels');
+  say(35, 'mt1', 'Fixed the tap. Can I close this ticket?', { replyTo: tap });
+  managerTicket(30, 'Extra towels room 24', { what: 'Extra towels', staffId: 'hk2', message: 'Hi Jamie, could you take extra towels to room 24? Please send a short update when done.' });
+  managerTicket(25, 'Clean and prepare room 18 for arrival', { what: 'Clean and prepare', staffId: 'hk1', category: 'cleaning', department: 'housekeeping', message: 'Hi Maria, could you clean and prepare room 18 for the next arrival? Reply "ready" when it is done.' });
+  say(22, 'fd1', 'Restaurant floor is sticky, needs mopping after breakfast');
+  managerTicket(20, 'Fix AC room 12', { what: 'Fix AC', staffId: 'mt1', message: 'Marco, please fix the AC in room 12.' });
+  say(2, 'mt1', 'Checking now', { photo: { name: 'IMG_3120.jpg' } });
+  say(1, 'hk1', '18 ready');
   monitor(s, now);
   return s;
 }

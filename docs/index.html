@@ -3,10 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Turndown: your team talks, Turndown takes care of the rest</title>
-<meta name="description" content="For independent hotels and B&Bs. Your team keeps its WhatsApp group; Turndown turns the conversation into a live record of every job that only the manager and the people they choose can see.">
-<meta name="theme-color" content="#1f4e4a">
-<link rel="preload" href="fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<title>Turndown: send the job, send a photo, we'll handle the rest</title>
+<meta name="description" content="For independent hotels. Managers assign work, staff reply in the chat they already use, and Nudge keeps every hotel job on track on one live board.">
+<meta name="theme-color" content="#2c4733">
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="icon.svg">
 </head>
@@ -15,41 +14,126 @@
   <div class="wrap">
     <a class="logo" href="./" id="logo">Turndown</a>
     <nav>
+      <a class="link hide-s" href="#how">How it works</a>
       <a class="link" href="#pricing">Pricing</a>
-      <a class="btn small" href="signin.html">Sign in</a>
+      <a class="btn small ghost" href="signin.html">Log in</a>
     </nav>
   </div>
 </header>
 
 <main>
   <section class="hero">
-    <div class="wrap grid">
-      <div>
-        <span class="eyebrow">For hotels and B&amp;Bs with 15 to 100 rooms</span>
-        <h1>Your team talks. Turndown takes care of the rest.</h1>
-        <p class="tagline">Assign. Communicate. Complete.</p>
-        <p class="lede">Your housekeepers and maintenance team keep talking in their WhatsApp group: text, photos, voice notes, in their own language. Nudge, the assistant inside Turndown, turns that conversation into a live record of every job: who has it, what's done, what's late, and which room keeps breaking. Only you, and the people you choose, see it.</p>
-        <ul class="hero-badges"><li>No new staff app</li><li>Photo updates</li><li>Automatic tracking</li></ul>
-        <div class="row">
-          <a class="btn brass" href="#try">Try it now, no sign-in</a>
-          <a class="btn ghost" href="app.html">Open the demo hotel</a>
+    <div class="wrap">
+      <div class="grid">
+        <div>
+          <h1>Send the job. Send a photo. We'll handle <span class="accent">the rest.</span></h1>
+          <p class="lede">Managers assign work. Staff reply in the chat they already use. Nudge keeps every hotel job on track.</p>
+          <div class="ctas">
+            <a class="btn big" href="signin.html?f=start">Get started</a>
+            <a class="btn big outline" href="app.html#board"><span class="play">PLAY</span> See it in action</a>
+          </div>
+          <p class="muted small" style="margin-top:14px">See it in action opens a made-up demo hotel. No sign-in, nothing is sent.</p>
+        </div>
+        <!-- Hero picture. Drop an AI-made photo at site/img/hero.jpg and it replaces the drawing (landing.js checks for it).
+             The phone chat and the floating board card stay on top either way. -->
+        <div class="hero-visual" id="hero-visual" data-photo="img/hero.jpg">
+          <div class="illus" id="hero-illus"></div>
+          <div class="photo-layer" role="img" aria-label="AI-made illustration photo, not a real customer"></div>
+          <div class="mock-phone" aria-label="Example staff chat">
+            <div class="scr">
+              <div class="hd"><span class="avatar" style="background:#c45f3a;width:22px;height:22px;font-size:9px">RS</span><span>Riverside staff<small>Authorised chat</small></span></div>
+              <div class="msgs">
+                <div class="bub me"><b>Manager</b>Marco, please fix the AC in room 12.</div>
+                <div class="bub"><b>Marco</b><div class="pic" id="hero-pic"></div>Fixed. Cooling again.</div>
+              </div>
+            </div>
+          </div>
+          <div class="float-card" aria-label="Example board card">
+            <div class="fh"><span>Turndown Board</span><small>Manager View</small></div>
+            <div class="fr"><span><b>Room 12</b><small class="muted">AC repair</small></span><span class="pill sage">Done</span></div>
+            <div class="by"><span class="nudge-mark" style="width:18px;height:18px;border-radius:6px" id="hero-nudge"></span>Updated by Nudge</div>
+          </div>
+          <span class="ai-note" id="hero-note">Illustration</span>
         </div>
       </div>
-      <div class="art" id="hero-art"></div>
+      <div class="strip3" id="strip3"></div>
     </div>
   </section>
 
-  <section id="try">
+  <section class="concept" id="how">
+    <div class="wrap">
+      <span class="eyebrow">Hotel operations, people first.</span>
+      <h2>From a message to a <span class="underline">completed<span id="scribble"></span></span> job.</h2>
+      <p class="sub">Create and assign work, approve outgoing messages, and let Nudge turn team chats into tracked tickets, with photo evidence and a clear outcome.</p>
+      <div class="flow">
+        <div class="chatcard" aria-label="Authorised team chat">
+          <div class="hd"><span class="avatar" style="background:#2c4733;width:24px;height:24px;font-size:9px">RS</span>Authorised team chat</div>
+          <div class="msgs">
+            <div class="bub me"><b>Manager</b>Please fix the loose towel rail in room 14.<span class="tag">Approved &amp; assigned · Ticket #1042</span></div>
+            <div class="bub"><b>Marco</b><div class="pic" id="pic-1042"></div>Tightened. All done.</div>
+          </div>
+        </div>
+        <div class="arrow" id="arrow-1"></div>
+        <div class="nudgecard">
+          <h3><span class="nudge-mark" style="background:#c45f3a" id="nudge-1"></span>Nudge</h3>
+          <ul id="nudge-list"></ul>
+        </div>
+        <div class="arrow" id="arrow-2"></div>
+        <div class="tview" aria-label="Room 14 ticket">
+          <div class="spread"><b>Room 14</b><span class="pill sage">Completed</span></div>
+          <h3 style="margin:8px 0 0">Tighten towel rail</h3>
+          <dl class="kv">
+            <dt>Assigned to</dt><dd>Marco</dd>
+            <dt>Status</dt><dd>Completed</dd>
+            <dt>Evidence</dt><dd>1 photo</dd>
+            <dt>Completed</dt><dd>10:07</dd>
+            <dt>Assigned</dt><dd>09:12</dd>
+          </dl>
+          <div class="by" id="by-1"></div>
+        </div>
+      </div>
+      <div class="also">
+        <b class="lead">Team members can also report new issues.</b>
+        <div class="bub"><b>Marco</b>Leaking tap room 9.</div>
+        <span class="res" id="also-res"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="connect">
+    <div class="wrap">
+      <span class="eyebrow">How it works</span>
+      <h2>Nobody on your team learns anything new.</h2>
+      <div class="steps">
+        <div class="step"><div class="n">1</div><h3>Assign work</h3><p>Create a ticket on the board. Nudge writes the message to the right person; you approve the exact words.</p></div>
+        <div class="step"><div class="n">2</div><h3>Staff reply with a photo</h3><p>In the WhatsApp chat they already use, in their own language. "Fixed", a photo, "I can take it", "still leaking".</p></div>
+        <div class="step"><div class="n">3</div><h3>Nudge updates the board</h3><p>One ticket per problem, the right person on it, photos as evidence, a clear outcome. Anything unclear comes to you.</p></div>
+      </div>
+      <div class="card warn-card" style="margin-top:22px">
+        <h3>How the chat connects, plainly</h3>
+        <ul class="plain">
+          <li>Turndown reads your work chat through a <b>linked device</b> (the Bridge, a small program on a computer at your hotel) or a <b>dedicated hotel phone</b>. This is not WhatsApp's official business connection.</li>
+          <li><b>WhatsApp may not allow it</b>, and can limit or ban a number. Use a dedicated hotel number, not a personal one, and tell your team the work chat is read.</li>
+          <li>It reads only the chats you pick, only while the link works. If the link drops, the board tells you at once.</li>
+          <li>Backups that need no WhatsApp: a QR sticker and a no-login report link for staff, importing an exported chat, a paper list or an email, and creating a ticket yourself.</li>
+        </ul>
+        <p class="muted small" style="margin:10px 0 0">Status today: the Bridge program and its database side are built and tested, but there is no one-click installer and it has not been run against a real WhatsApp number yet. The hotel phone app is not built. Nothing is ever sent without your approval.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="try" style="padding-top:0">
     <div class="wrap">
       <div class="try">
-        <h2>Write what someone would say in the group</h2>
-        <p class="sub">A room 12 AC fault is already on the board, given to Luis. Try a new problem, a "done", a volunteer, or a repeat report. Six languages.</p>
+        <span class="eyebrow">See Nudge read a message</span>
+        <h2>Write what someone would say in the staff chat</h2>
+        <p class="muted">A room 12 AC fault is already on the board, given to Marco. Try a new problem, a "done", a volunteer or a repeat report. Six languages.</p>
         <form id="try-form" autocomplete="off">
           <label class="sr" for="try-from">Who says it</label>
-          <select id="try-from"><option value="hk1">Maria (housekeeping)</option><option value="hk2">Ana (housekeeping)</option><option value="mt1">Luis (maintenance)</option><option value="mt2">Sam (maintenance)</option><option value="fd1">Priya (front desk)</option></select>
+          <select id="try-from"><option value="hk1">Maria (housekeeping)</option><option value="hk2">Jamie (housekeeping)</option><option value="mt1">Marco (maintenance)</option><option value="mt2">Sam (maintenance)</option><option value="fd1">Priya (front desk)</option></select>
           <label class="sr" for="try-input">Message</label>
           <input type="text" id="try-input" placeholder="e.g. toilet blocked room 7" maxlength="200">
-          <button class="btn brass" type="submit" aria-label="Show what happens">Go</button>
+          <button class="btn" type="submit" aria-label="Show what happens">Go</button>
         </form>
         <div class="chips" id="try-chips"></div>
         <div class="result" id="try-result" aria-live="polite"></div>
@@ -57,53 +141,7 @@
     </div>
   </section>
 
-  <section>
-    <div class="wrap">
-      <span class="eyebrow">How it works</span>
-      <h2>Nobody on your team learns anything new.</h2>
-      <div class="steps">
-        <div class="step"><h3>Your team talks</h3><p>In the WhatsApp group they already use. "habitación 12 sin agua caliente", a photo, "I can take it", "done".</p></div>
-        <div class="step"><h3>Nudge keeps the record</h3><p>It reads the conversation as a whole: one ticket per problem however many people mention it, the right person on it, volunteers, progress, photos and completion.</p></div>
-        <div class="step"><h3>You see one place</h3><p>A live board, every room's history, a handover written for you, and a short list of things that need your yes.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section>
-    <div class="wrap">
-      <span class="eyebrow">What changes on day one</span>
-      <h2>Less chasing. Fewer guests waiting.</h2>
-      <div class="benefits" id="benefits"></div>
-    </div>
-  </section>
-
-  <section>
-    <div class="wrap">
-      <span class="eyebrow">What Nudge does, and what it asks you</span>
-      <h2>Routine work is automatic. Judgement stays with you.</h2>
-      <div class="two">
-        <div class="card"><h3>By itself</h3><ul class="plain"><li>Routine tickets from the chat, in six languages</li><li>The right person, and volunteers taking over inside the same team</li><li>Progress, photos matched when it is sure, and completion</li><li>Duplicates folded into one ticket, recurring faults flagged</li><li>Overdue and unassigned jobs, follow-up drafts, the shift handover</li></ul></div>
-        <div class="card"><h3>Only with your approval</h3><ul class="plain"><li>Any message that leaves Turndown, to staff, guests or contractors. You approve the words and send it yourself.</li><li>Deciding between conflicting updates</li><li>Signing off safety-critical repairs. A photo is evidence, not proof.</li></ul>
-          <p class="muted small">Anything Nudge is not sure about is shown to you, never guessed. Silence never closes a job. Every automatic change is in the history and you can correct or reopen it.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section id="connect">
-    <div class="wrap">
-      <span class="eyebrow">How it connects, plainly</span>
-      <h2>WhatsApp, honestly.</h2>
-      <div class="card warn-card"><ul class="plain">
-        <li>Turndown reads your work group through a <b>linked device</b> (the Bridge, a small program on a computer at your hotel) or a <b>dedicated hotel phone</b>. This is not WhatsApp's official business connection.</li>
-        <li><b>WhatsApp may not allow it</b>, and can limit or ban a number. Use a dedicated hotel number, not a personal one, and tell your team the work chat is read.</li>
-        <li>It reads only the chats you pick, only while the link works. If the link drops, the board tells you at once.</li>
-        <li>Backups that need no WhatsApp: a QR sticker and a no-login report link for staff, importing an exported chat, a paper list or an email, and typing a ticket yourself.</li>
-      </ul></div>
-      <p class="muted small">Status today: the Bridge program and its database side are built and tested, but there is no one-click installer and it has not been run against a real WhatsApp number yet. The hotel phone app is not built.</p>
-    </div>
-  </section>
-
-  <section id="pricing">
+  <section id="pricing" style="background:var(--paper);border-top:1px solid var(--line)">
     <div class="wrap">
       <span class="eyebrow">Pricing</span>
       <h2>One flat price. Every staff member included.</h2>
@@ -112,7 +150,7 @@
         <div class="price">
           <h3>Inn</h3>
           <div class="amt">$79<small> /month</small></div>
-          <ul><li>Up to 30 rooms</li><li>Unlimited staff in the chat</li><li>Six staff languages</li><li>Live board, rooms, handover</li><li>Recurring-fault warnings</li></ul>
+          <ul><li>Up to 30 rooms</li><li>Unlimited staff in the chat</li><li>Six staff languages</li><li>Board, rooms, handover</li><li>Recurring-fault warnings</li></ul>
           <a class="btn ghost block" href="signin.html?f=start">Start with Google</a>
         </div>
         <div class="price feat">
@@ -120,17 +158,16 @@
           <h3>Hotel</h3>
           <div class="amt">$99<small> /month</small></div>
           <ul><li>31 to 60 rooms</li><li>Everything in Inn</li><li>Approvals and full activity history</li><li>Supervisors and view-only access</li></ul>
-          <a class="btn brass block" href="signin.html?f=start">Start with Google</a>
+          <a class="btn block" href="signin.html?f=start">Start with Google</a>
         </div>
         <div class="price">
           <h3>House</h3>
           <div class="amt">$129<small> /month</small></div>
-          <ul><li>61 to 100 rooms</li><li>Everything in Hotel</li><li>Several group chats and departments</li><li>Priority help setting up</li></ul>
+          <ul><li>61 to 100 rooms</li><li>Everything in Hotel</li><li>Several staff chats and departments</li><li>Priority help setting up</li></ul>
           <a class="btn ghost block" href="signin.html?f=start">Start with Google</a>
         </div>
       </div>
       <p class="muted small">Billing is not built yet: nobody is charged during the preview.</p>
-
       <h3 style="margin-top:28px">How that compares</h3>
       <div class="scroll-x">
         <table class="compare">
@@ -139,9 +176,8 @@
             <tr><td>Price</td><td>$79 to $129 flat, shown here</td><td>"Average $171/mo", quoted per hotel</td><td>Free</td></tr>
             <tr><td>Contract</td><td>Month to month</td><td>1 year, then monthly</td><td>None</td></tr>
             <tr><td>Staff users</td><td>Unlimited, and none of them need an account</td><td>Unlimited</td><td>Unlimited</td></tr>
-            <tr><td>How staff report</td><td>In their WhatsApp group, in their language (6 languages)</td><td>Quore's mobile app</td><td>Any way, but nobody tracks it</td></tr>
+            <tr><td>How staff report</td><td>In their WhatsApp chat, in their language (6 languages)</td><td>Quore's mobile app</td><td>Any way, but nobody tracks it</td></tr>
             <tr><td>When a job stalls</td><td>Flagged to the manager, follow-up drafted</td><td>See their product pages</td><td>Someone has to notice</td></tr>
-            <tr><td>Breadth</td><td>Housekeeping and maintenance work</td><td>Wider: also front desk and management suites</td><td>Whatever you improvise</td></tr>
           </tbody>
         </table>
       </div>
@@ -153,10 +189,10 @@
     <div class="wrap">
       <div class="cta">
         <h2>Walk round the demo hotel</h2>
-        <p class="muted">A made-up 40-room hotel with a busy morning in its group chat, in five languages. See the board, the rooms, the handover and what needs your approval. Sign in with Google when you're ready to set up yours.</p>
+        <p class="muted">Riverside Hotel is made up: 24 rooms, eight staff and a busy morning in their chat. See the board, the rooms, the handover and what needs your approval.</p>
         <div class="row" style="justify-content:center">
           <a class="btn google" href="signin.html" id="cta-google"></a>
-          <a class="btn ghost" href="app.html">Open the demo</a>
+          <a class="btn" href="app.html#board">Open the demo</a>
         </div>
       </div>
     </div>
@@ -166,7 +202,7 @@
 <footer class="site">
   <div class="wrap">
     <p><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="app.html">Demo</a><a href="install.html">Bridge</a></p>
-    <p>© 2026 Turndown. Built for independent hotels and B&amp;Bs.</p>
+    <p>© 2026 Turndown. Built for independent hotels. Pictures on this page are drawn or AI-made, never real customers.</p>
   </div>
 </footer>
 <script type="module" src="js/landing.js"></script>

@@ -1,3 +1,0 @@
-Fraunces (latin subset, variable weight 500-600) by Undercase Type,
-from Google Fonts. Licensed under the SIL Open Font License 1.1:
-https://openfontlicense.org  Source: https://github.com/undercasetype/Fraunces
