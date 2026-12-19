@@ -2,16 +2,17 @@
 // department, the deadline, the priority and who should do it, and writes the exact message it would send.
 // Nothing is created until the manager approves, and nothing is ever sent by Turndown: an approved message
 // gets hand-send links (the manager taps WhatsApp or SMS and sends it from their own phone).
-import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=15';
-import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js?v=15';
-import { parseDeadline } from './deadline.js?v=15';
-import { isSafetyCritical } from './policy.js?v=15';
-import { pickInDepartment, ticketById, staffById, takeTicketNo, markRecurring } from './conversation.js?v=15';
-import { createTicket, transition, ACTIVE_STATES } from './tickets.js?v=15';
-import { createDraft, approve } from './outbox.js?v=15';
+import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=17';
+import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js?v=17';
+import { parseDeadline } from './deadline.js?v=17';
+import { isSafetyCritical } from './policy.js?v=17';
+import { pickInDepartment, ticketById, staffById, takeTicketNo, markRecurring } from './conversation.js?v=17';
+import { createTicket, transition, ACTIVE_STATES } from './tickets.js?v=17';
+import { createDraft, approve } from './outbox.js?v=17';
+import { wall } from './tz.js?v=17';
 
 const iso = (d) => new Date(d).toISOString();
-const hhmm = (d) => { const x = new Date(d); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
+const hhmm = (d, tz) => { const w = wall(d, tz); return String(w.h).padStart(2, '0') + ':' + String(w.mi).padStart(2, '0'); };
 
 export function draftFromManager(s, text, now = new Date()) {
   const raw = String(text || '').trim();
@@ -20,7 +21,7 @@ export function draftFromManager(s, text, now = new Date()) {
   const location = extractLocation(raw, { rooms: s.rooms.length ? s.rooms : null, areas: s.areas });
   const category = parsed.category === 'room_status' ? 'other' : parsed.category; // a manager asking for a fix is a job, even if it says "fixed"
   const department = departmentFor({ ...parsed, category }, location) || (MAINTENANCE_CATEGORIES.has(category) ? 'maintenance' : null);
-  const deadline = parseDeadline(raw, now);
+  const deadline = parseDeadline(raw, now, { tz: s.tz });
   const safety = isSafetyCritical(raw, s.policy);
   const priority = safety ? 'urgent' : parsed.kind === 'status' ? (MAINTENANCE_CATEGORIES.has(category) ? 'normal' : 'low') : parsed.priority === 'low' && deadline ? 'normal' : parsed.priority;
   const label = CATEGORY_LABELS[category] && category !== 'other' ? CATEGORY_LABELS[category] : 'Job';
@@ -51,7 +52,7 @@ export function draftFromManager(s, text, now = new Date()) {
 
 export function assignmentMessage(d, person, s) {
   const hi = person ? `Hi ${person.name.split(' ')[0]}, ` : '';
-  const when = d.deadline ? ` Needed by ${hhmm(d.deadline)}.` : '';
+  const when = d.deadline ? ` Needed by ${hhmm(d.deadline, s?.tz)}.` : '';
   const urgent = d.priority === 'urgent' ? ' Urgent.' : '';
   const safe = d.safety ? ' Safety job: please send a photo when done, and the manager will check it before it is signed off.' : '';
   return `${hi}new job: ${d.title}.${urgent}${when} "${d.text}". Reply "on it" in the group when you start and "done" when it's finished.${safe}`.replace(/\s+/g, ' ').trim();
@@ -72,7 +73,12 @@ export function confirmDraft(s, d, { by, at = new Date(), assignee, message, pri
     messageIds: [], photos: [], duplicates: [], suggestions: [], recurring: null, conflict: null,
     no: takeTicketNo(s), task: (task || d.task || d.title.replace(/, [^,]+$/, '')).trim(),
   };
-  if (photo) t.photos.push({ messageId: null, by, byName: t.reporterName, at: iso(at), purpose: 'report', name: String(photo).slice(0, 60) });
+  // photo: a file name (older callers), { name, src } with the picture itself (the demo, js/photo.js), or
+  // { name, path } for a picture uploaded to the hotel's Storage (a real hotel).
+  if (photo) {
+    const o = typeof photo === 'object' ? photo : {};
+    t.photos.push({ messageId: null, by, byName: t.reporterName, at: iso(at), purpose: 'report', name: String(o.name || (typeof photo === 'string' ? photo : 'photo')).slice(0, 60), ...(o.src ? { src: o.src, uploaded: true } : {}), ...(o.path ? { path: o.path } : {}) });
+  }
   t.events[0] = { ...t.events[0], auto: false, note: 'created by a manager in Turndown' };
   s.tickets.push(t);
   s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: iso(at), actor: by, auto: false, action: 'created', ticketId: t.id, messageId: null, detail: t.title });

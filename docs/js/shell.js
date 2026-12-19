@@ -1,13 +1,17 @@
-// shell.js: what every page of the Turndown manager app shares: the demo record, the signed-in person,
-// small rendering helpers, the sheet/panel and toasts.
-import { icon } from './icons.js?v=15';
-import { CATEGORY_LABELS } from '../core/parse.js?v=15';
-import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=15';
-import { DEMO_USERS } from '../core/demo.js?v=15';
-import { ACTIVE_STATES } from '../core/tickets.js?v=15';
-import { openAttention } from '../core/conversation.js?v=15';
-import { demoPhoto } from './art.js?v=15';
-import { authStorage, readJsonItem, USER_KEY } from './session.js?v=15';
+// shell.js: what every page of the Turndown manager app shares: the record (ctx.S, the demo or the hotel's own),
+// the signed-in person and what they may do, small rendering helpers, the sheet/panel and toasts.
+import { icon } from './icons.js?v=17';
+import { CATEGORY_LABELS } from '../core/parse.js?v=17';
+import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=17';
+import { DEMO_USERS } from '../core/demo.js?v=17';
+import { ACTIVE_STATES } from '../core/tickets.js?v=17';
+import { openAttention } from '../core/conversation.js?v=17';
+import { connectionStatus } from '../core/channels.js?v=17';
+import { authStorage, readJsonItem, USER_KEY } from './session.js?v=17';
+import { can } from '../core/access.js?v=17';
+import { photoUrl, cachedPhotoUrl } from './data.js?v=17';
+import { ago, hhmm, dayTime } from './time.js?v=17';
+export { ago, hhmm, dayTime };
 
 export const ctx = { S: null, ui: {}, render: () => {} };
 
@@ -19,21 +23,18 @@ export const PRIORITY_LABEL = { urgent: 'Urgent', high: 'High', normal: 'Normal'
 export const HK_LABEL = { clean: 'Clean', dirty: 'Dirty', inspected: 'Inspected', out_of_service: 'Out of service' };
 export { CATEGORY_LABELS, DEPARTMENTS };
 
-export function ago(iso, now = new Date()) {
-  const m = Math.round((now - new Date(iso)) / 60000);
-  if (m < 1) return 'just now';
-  if (m < 60) return m + ' min ago';
-  const h = Math.floor(m / 60);
-  if (h < 24) return h + ' h ago';
-  const d = Math.floor(h / 24);
-  return d + (d === 1 ? ' day ago' : ' days ago');
-}
-export const hhmm = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-export const dayTime = (iso) => { const d = new Date(iso); const today = new Date().toDateString() === d.toDateString(); return today ? hhmm(iso) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + hhmm(iso); };
-
+// The person using the app. A real hotel: the signed-in member (load_hotel's me: id, role, departments, name), so
+// every step is recorded under their own id. The demo: its invented owner, Sophie Grant.
 export function me() {
-  return ctx.S.users.find((u) => u.id === 'u1') || DEMO_USERS[0];
+  const S = ctx.S;
+  if (S && !S.demo && S.me) return S.me;
+  return S?.users.find((u) => u.id === 'u1') || DEMO_USERS[0];
 }
+// What they may do (core/access.js). department: a job's department (a supervisor manages only their own).
+export const may = (action, department = null) => !!ctx.S && can(me(), ctx.S.hotelId, action, { department });
+export const managesHotel = () => may('settings'); // owner or manager: settings, staff, rooms, access, the chat link
+export const mayWork = (t) => may('manage', t ? t.department || '' : null); // act on this job (null: on some job)
+export const isPerson = (id) => !!id && !!ctx.S?.users.some((u) => u.id === id);
 export function signedInUser() {
   return readJsonItem(authStorage(), USER_KEY);
 }
@@ -46,7 +47,9 @@ export function actorName(by) {
   const s = staff(by);
   if (s) return s.name;
   const u = ctx.S.users.find((x) => x.id === by);
-  return u ? u.name : by;
+  if (u) return u.name;
+  // A member who no longer has access (their id stays in the history).
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(by)) ? 'A former member' : by;
 }
 const initials = (name) => String(name || '?').split(' ').map((x) => x[0]).join('').slice(0, 2);
 export function avatar(id, size = 28) {
@@ -56,19 +59,45 @@ export function avatar(id, size = 28) {
   return `<span class="avatar" style="background:${bg};width:${size}px;height:${size}px" aria-hidden="true">${id === 'nudge' ? 'N' : esc(initials(name))}</span>`;
 }
 
-export function toast(msg) {
+export function toast(msg, ms = 3400) {
   document.querySelectorAll('.toast').forEach((t) => t.remove());
   const t = document.createElement('div');
   t.className = 'toast';
   t.setAttribute('role', 'status');
   t.textContent = msg;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 3400);
+  setTimeout(() => t.remove(), ms);
 }
 
+// The staff chat link of a real hotel, from its Bridges' own heartbeat (ctx.bridges, read by the app for owners and
+// managers): "Connected" only when a Bridge reported in within 3 minutes AND says WhatsApp is linked.
+export function bridgeStatus(now = new Date()) {
+  const live = (ctx.bridges || []).filter((b) => !b.revoked);
+  if (!live.length) return { state: 'none', label: 'Not connected', tone: 'bad', detail: 'No Bridge is paired with this hotel yet.' };
+  const b = [...live].sort((x, y) => String(y.last_seen_at || '').localeCompare(String(x.last_seen_at || '')))[0];
+  const wa = b.state?.whatsapp;
+  const st = connectionStatus({ demo: false, status: b.paused ? 'paused' : 'ok', heartbeatAt: b.last_seen_at, bridgeStatus: wa === 'ok' ? 'linked' : wa || 'unknown' }, now);
+  return { ...st, bridge: b };
+}
+export const bridgeSends = () => !!(ctx.bridges || []).some((b) => !b.revoked && !b.paused && b.send_enabled);
+
 // One sheet at a time. On a phone it rises from the bottom; on a wide screen it is a panel on the right.
-export function openSheet(html, { label = 'Details', onClick, panel = false, title = '', wide = false, kind = '' } = {}) {
-  closeSheet();
+// Each open sheet adds one history entry, so the phone's Back button (or the browser's) closes the sheet instead of
+// leaving the page. Closing it any other way takes that entry back off. `url` is the address shown while it is open.
+let sheetEntry = false;
+let ignorePop = 0;
+function dropEntry() {
+  if (!sheetEntry) return;
+  sheetEntry = false;
+  if (history.state?.tdSheet) { ignorePop++; history.back(); }
+}
+window.addEventListener('popstate', () => {
+  if (ignorePop) { ignorePop--; return; }
+  if (sheetEntry && !history.state?.tdSheet) { sheetEntry = false; removeSheets(); ctx.onSheetBack?.(); }
+});
+export function openSheet(html, { label = 'Details', onClick, panel = false, title = '', wide = false, kind = '', url = null } = {}) {
+  removeSheets();
+  if (!sheetEntry) { history.pushState({ tdSheet: true }, '', url || location.href); sheetEntry = true; } else if (url) history.replaceState({ tdSheet: true }, '', url);
   const bg = document.createElement('div');
   bg.className = 'sheet-bg' + (panel ? ' as-panel' : '') + (wide ? ' wide' : '');
   if (kind) bg.dataset.kind = kind;
@@ -79,12 +108,20 @@ export function openSheet(html, { label = 'Details', onClick, panel = false, tit
   });
   document.body.appendChild(bg);
   document.body.classList.add('noscroll');
+  hydratePhotos(bg);
   bg.querySelector('.sheet').focus();
   return bg;
 }
-export function closeSheet() {
+function removeSheets() {
   document.querySelectorAll('.sheet-bg').forEach((x) => x.remove());
   document.body.classList.remove('noscroll');
+}
+// Close the sheet (and its history entry). keepEntry: the page is moving on anyway (a new route).
+export function closeSheet({ keepEntry = false } = {}) {
+  const had = !!document.querySelector('.sheet-bg');
+  removeSheets();
+  if (keepEntry) sheetEntry = false;
+  else if (had) dropEntry();
 }
 export const sheetBody = () => document.querySelector('.sheet-bg .sheet-body');
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
@@ -119,11 +156,28 @@ export function photoImg(key, { cls = 'dphoto', alt = 'Demo photo (AI-made, not 
   if (!key) return `<span class="${cls} ph-warm" role="img" aria-label="${esc(alt)}"></span>`;
   return `<img class="${cls}" src="img/${key}.jpg" alt="${esc(alt)}" loading="lazy" onerror="tdImg(this)">`;
 }
-export function photoThumb(p, category, t = null) {
-  return `<figure class="photo"><div class="ph">${t ? photoImg(photoKey(t)) : demoPhoto(category)}</div>
-    <figcaption><b>${p.purpose === 'completion' ? 'Completion' : p.purpose === 'report' ? 'Reported' : 'Update'}</b> · ${esc(p.byName || actorName(p.by))} · ${dayTime(p.at)}</figcaption></figure>`;
+// A photo someone really attached (New ticket, the report link) carries its own picture (src, a small data: URL made
+// by js/photo.js). Only the demo day's own photos, which have none, are shown with the AI-made demo pictures; any other
+// photo without a picture shows the plain tile, never a stock picture that looks like evidence.
+const ownSrc = (p) => (p && typeof p.src === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(p.src) ? p.src : null);
+// A real hotel's photo is an object in its private bucket (p.path), shown through a short-lived signed URL that
+// hydratePhotos() fills in after the page is drawn. A photo the Bridge could not download shows the plain tile.
+const WAITING = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 4 3%22%3E%3Crect width=%224%22 height=%223%22 fill=%22%23efe6d6%22/%3E%3C/svg%3E';
+export function photoOf(t, p, opts = {}) {
+  const src = ownSrc(p);
+  if (src) return `<img class="${opts.cls || 'dphoto'}" src="${src}" alt="${esc(opts.alt || 'Photo attached to this job')}">`;
+  if (p?.path && !ctx.S?.demo) return `<img class="${opts.cls || 'dphoto'}" data-photo="${esc(p.path)}" src="${esc(cachedPhotoUrl(p.path) || WAITING)}" alt="${esc(opts.alt || 'Photo attached to this job')}">`;
+  return photoImg(p && !p.name?.startsWith?.('own:') && isDemoPhoto(t, p) ? photoKey(t) : null, { ...opts, alt: p && !ctx.S?.demo ? `${p.name || 'Photo'}: not available to show` : opts.alt });
 }
-export const thumb = (t) => `<span class="thumb">${photoImg(photoKey(t), { cls: 'dphoto' })}</span>`;
+export function hydratePhotos(root = document) {
+  for (const img of root.querySelectorAll('img[data-photo]:not([data-ready])')) {
+    img.dataset.ready = '1';
+    photoUrl(img.dataset.photo).then((u) => { if (u) img.src = u; }).catch(() => { img.alt = 'The photo could not be opened'; img.removeAttribute('src'); img.classList.add('ph-warm'); });
+  }
+}
+// The demo day's seeded photos are the ones the demo record was built with (before the manager touched anything).
+function isDemoPhoto(t, p) { return !!ctx.S?.demo && !!p && !p.uploaded && (!ctx.S.builtAt || (p.at || '') <= ctx.S.builtAt); }
+export const thumb = (t) => `<span class="thumb">${photoOf(t, t.photos[t.photos.length - 1], { cls: 'dphoto', alt: 'Photo' })}</span>`;
 
 // ---- how a ticket reads on the board
 export const isWide = () => matchMedia('(min-width: 1024px)').matches;
@@ -141,9 +195,8 @@ export function awaitingSignoff(s) { return s.tickets.filter((t) => t.state === 
 export function isWaiting(s, t) {
   return t.state === 'done' || openAttention(s).some((a) => a.ticketId === t.id && WAITING_TYPES.includes(a.type));
 }
-// [label, tone] for the status pill. The demo hotel plays the design's day, where the approved message went out:
-// "Sent". A real hotel says "Sent" only once a message was really delivered (this preview delivers nothing, so it
-// says "Approved" there).
+// [label, tone] for the status pill. "Sent" only when the Bridge reported it sent (a real hotel with sending on);
+// an approved message nobody has sent yet says "Approved", in the demo too (the demo never sends anything).
 export function displayStatus(s, t) {
   const att = openAttention(s).filter((a) => a.ticketId === t.id);
   if (att.some((a) => a.type === 'conflict')) return ['Needs checking', 'bad'];
@@ -154,7 +207,7 @@ export function displayStatus(s, t) {
   if (t.state === 'accepted') return ['Accepted', 'peach'];
   if (t.state === 'open') return ['Reported', ''];
   if (s.outbox.some((m) => m.ticketId === t.id && m.state === 'sent' && m.kind === 'assignment')) return ['Sent', 'sand'];
-  if (s.outbox.some((m) => m.ticketId === t.id && m.state === 'approved' && m.kind === 'assignment')) return [s.demo ? 'Sent' : 'Approved', 'sand'];
+  if (s.outbox.some((m) => m.ticketId === t.id && m.state === 'approved' && m.kind === 'assignment')) return ['Approved', 'sand'];
   return ['Assigned', 'sand'];
 }
 export function statusPill(s, t) {
@@ -169,7 +222,7 @@ export function lastUpdate(s, t) {
   const m = msgs[msgs.length - 1];
   if (m) return { text: m.text || (m.photo ? 'Photo' : m.voice ? 'Voice note' : ''), at: m.at, photo: !!m.photo, by: m.fromName, msg: m };
   const d = s.outbox.filter((x) => x.ticketId === t.id).slice(-1)[0];
-  if (d) return { text: d.state === 'sent' || (d.state === 'approved' && s.demo) ? 'Message sent to worker' : d.state === 'approved' ? 'Message approved, send it by hand (nothing sent)' : 'Message waiting for your approval', at: d.approvedAt || d.createdAt || t.createdAt, photo: false, by: null };
+  if (d) return { text: d.state === 'sent' ? 'Message sent to worker by the Bridge' : d.state === 'approved' ? 'Message approved, not sent yet' : d.state === 'failed' ? 'Message not sent (the Bridge could not send it)' : d.state === 'rejected' ? 'Message not sent' : 'Message waiting for your approval', at: d.sentAt || d.approvedAt || d.createdAt || t.createdAt, photo: false, by: null };
   return { text: t.source === 'manager' ? 'Created in Turndown' : 'Reported', at: t.createdAt, photo: false, by: null };
 }
 

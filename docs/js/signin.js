@@ -1,6 +1,7 @@
-import { logoMark, googleG, icon } from './icons.js?v=15';
-import { bellArt } from './art.js?v=15';
-import { authStorage, SESSION_KEY, USER_KEY } from './session.js?v=15';
+import { logoMark, googleG, icon } from './icons.js?v=17';
+import { bellArt } from './art.js?v=17';
+import { authStorage, SESSION_KEY, USER_KEY } from './session.js?v=17';
+import { loadConfig } from './hotel.js?v=17';
 
 document.getElementById('logo').insertAdjacentHTML('afterbegin', logoMark);
 document.getElementById('art').innerHTML = bellArt;
@@ -26,14 +27,14 @@ function decodeJwt(token) {
 
 // Called by Google Identity Services with an ID token. Supabase verifies the token
 // (signature, audience, expiry) and returns a real session; if it refuses, we do not sign in.
-const SB = 'https://ogenesavpelhekalfoqi.supabase.co';
-const KEY = 'sb_publishable_DLYwF9zHvIcQt-LljZVG0Q_s9gamqgM';
+// The project's address and public key come from config.json (js/hotel.js loadConfig).
 async function onCredential(resp) {
   const msg = document.getElementById('pending');
   try {
-    const r = await fetch(`${SB}/auth/v1/token?grant_type=id_token`, {
+    const { url, key } = await loadConfig();
+    const r = await fetch(`${url}/auth/v1/token?grant_type=id_token`, {
       method: 'POST',
-      headers: { apikey: KEY, 'Content-Type': 'application/json' },
+      headers: { apikey: key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider: 'google', id_token: resp.credential }),
     });
     const j = await r.json();
@@ -52,13 +53,18 @@ async function onCredential(resp) {
 
 function fallbackButton() {
   const gsi = document.getElementById('gsi');
+  // Google's sign-in script did not load (offline, blocked by a browser extension or network). Say so, and let the
+  // button try again by reloading the page.
   gsi.innerHTML = `<button class="btn google block" type="button" id="g">${googleG} Continue with Google</button>`;
-  document.getElementById('g').addEventListener('click', () => { document.getElementById('pending').hidden = false; });
+  const msg = document.getElementById('pending');
+  msg.hidden = false;
+  msg.textContent = 'Google sign-in could not load here (no connection, or something on this browser blocks accounts.google.com). Press the button to try again.';
+  document.getElementById('g').addEventListener('click', () => location.reload());
 }
 
 (async () => {
   let cfg = {};
-  try { cfg = await (await fetch('config.json', { cache: 'no-store' })).json(); } catch { /* no config */ }
+  try { cfg = await loadConfig(); } catch { /* no config: the button explains and retries */ }
   if (!cfg.googleClientId) return fallbackButton();
   const s = document.createElement('script');
   s.src = 'https://accounts.google.com/gsi/client';

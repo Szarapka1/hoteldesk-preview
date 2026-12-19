@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Report a problem · Turndown</title>
-<meta name="theme-color" content="#2c4733"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="stylesheet" href="css/style.css?v=15"></head>
+<meta name="theme-color" content="#2c4733"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="stylesheet" href="css/style.css?v=17"></head>
 <body class="report">
 <header class="appbar"><div class="bar"><span class="logo" id="logo">Turndown</span><span class="hotel">Staff report link</span></div></header>
 <main class="view wrap" id="view">
   <h1>Report a problem</h1>
-  <p class="muted">No login. Write it in any language, add a photo or a voice note. It goes to the manager's board, the same as a message in the group chat.</p>
+  <p class="muted" id="intro">No login. Write it in any language, add a photo. Nudge reads it the same way as a message in the group chat.</p>
+  <p class="note warn" style="font-size:14px" id="mode-note">Demo: this is the demo hotel's report page. Reports are kept in this browser only and reach nobody.</p>
   <form id="f" autocomplete="off">
     <label for="who">Your name</label><input id="who" type="text" maxlength="40" placeholder="Maria">
     <label for="msg" style="margin-top:12px;display:block">What is wrong? Which room or area?</label>
@@ -15,10 +16,11 @@
       <button class="btn ghost small" type="button" id="rec">Record a voice note</button>
     </div>
     <p class="muted" id="att" style="font-size:14px;min-height:20px" aria-live="polite"></p>
-    <button class="bigbtn" type="submit">Send report</button>
+    <div class="note warn" id="err" role="alert" hidden></div>
+    <button class="bigbtn" type="submit" id="go">Save report</button>
   </form>
   <div id="done" aria-live="polite"></div>
-  <p class="muted" style="font-size:13px;margin-top:18px">Preview: this goes to the demo hotel on this device only. Photos are attached as evidence for a person to look at; voice notes cannot be listened to by Turndown yet.</p>
+  <p class="muted" style="font-size:13px;margin-top:18px" id="foot">Photos are attached as evidence for a person to look at. Voice notes cannot be listened to by Turndown yet: only their length is kept.</p>
 </main>
-<script type="module" src="js/report.js?v=15"></script>
+<script type="module" src="js/report.js?v=17"></script>
 </body></html>

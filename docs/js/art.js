@@ -1,22 +1,6 @@
 // art.js: drawn pictures only. No stock photos, no real people, rooms or guests.
 // The landing hero uses heroIllustration until an AI-made photo is dropped in at site/img/hero.jpg (see landing.js).
 
-// Demo "photos": small drawn scenes so a ticket's evidence has something to show. Always labelled as demo.
-const SCENES = {
-  hvac: '<rect x="18" y="20" width="84" height="30" rx="6" fill="#f4f1ea" stroke="#c9bfae"/><path d="M26 40h68M26 45h68" stroke="#b9ae9a" stroke-width="2"/><circle cx="92" cy="28" r="2.5" fill="#7aa36b"/><path d="M40 60c4 6 0 10 4 16M60 60c4 6 0 10 4 16M80 60c4 6 0 10 4 16" stroke="#9ec3d6" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
-  plumbing: '<rect x="20" y="62" width="80" height="18" rx="6" fill="#f4f1ea" stroke="#c9bfae"/><path d="M58 26h18a6 6 0 0 1 6 6v10" stroke="#9aa3a6" stroke-width="7" fill="none" stroke-linecap="round"/><rect x="48" y="20" width="16" height="12" rx="3" fill="#b8bfc2"/><path d="M82 48c0 4-3 6-3 9a3 3 0 0 0 6 0c0-3-3-5-3-9Z" fill="#8cc0dc"/>',
-  furniture: '<rect x="10" y="10" width="100" height="70" fill="#e9e1d1"/><path d="M22 34h76" stroke="#9aa3a6" stroke-width="5" stroke-linecap="round"/><path d="M26 30v10M94 30v10" stroke="#7d8689" stroke-width="5" stroke-linecap="round"/><path d="M34 36v30h22V36" fill="#f6f2ea" stroke="#d8cdb9"/><path d="M60 36v34h20V36" fill="#efe0cc" stroke="#d8cdb9"/>',
-  cleaning: '<rect x="14" y="44" width="92" height="30" rx="8" fill="#f6f2ea" stroke="#d8cdb9"/><rect x="22" y="30" width="34" height="16" rx="6" fill="#fff"/><rect x="64" y="30" width="34" height="16" rx="6" fill="#fff"/><path d="M20 52h80" stroke="#e7dccb"/>',
-  linen: '<rect x="24" y="48" width="72" height="12" rx="4" fill="#f7f4ee" stroke="#d8cdb9"/><rect x="28" y="36" width="64" height="12" rx="4" fill="#dfe8d3" stroke="#c8d8b9"/><rect x="32" y="24" width="56" height="12" rx="4" fill="#f8dcc6" stroke="#efcdb2"/>',
-  lock: '<rect x="40" y="10" width="40" height="72" rx="3" fill="#b88a5a"/><circle cx="72" cy="48" r="4" fill="#d9c08a"/><path d="M72 48h14" stroke="#d9c08a" stroke-width="5" stroke-linecap="round"/>',
-  other: '<rect x="34" y="30" width="52" height="38" rx="8" fill="#f4f1ea" stroke="#c9bfae"/><circle cx="60" cy="49" r="10" fill="none" stroke="#9aa3a6" stroke-width="3"/>',
-};
-const SCENE_FOR = { hvac: 'hvac', hot_water: 'plumbing', plumbing: 'plumbing', furniture: 'furniture', cleaning: 'cleaning', linen: 'linen', amenities: 'linen', guest_request: 'linen', lock: 'lock', tv_wifi: 'other', electrical: 'other', appliance: 'other' };
-export function demoPhoto(category, { label = false } = {}) {
-  const k = SCENE_FOR[category] || 'other';
-  return `<svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Picture"><rect width="120" height="90" fill="#efe5d4"/><rect y="70" width="120" height="20" fill="#e2d5bd"/>${SCENES[k]}${label ? '<rect x="4" y="74" width="40" height="12" rx="6" fill="rgba(30,42,33,.55)"/><text x="24" y="82.6" text-anchor="middle" font-family="system-ui, sans-serif" font-size="6.5" font-weight="700" fill="#fff">DEMO PHOTO</text>' : ''}</svg>`;
-}
-
 // The landing hero, drawn: a warm hotel lobby with a maintenance worker holding a phone. Abstract figure, no face.
 export const heroIllustration = `
 <svg viewBox="0 0 500 440" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Drawing: a hotel lobby and a maintenance worker holding a phone">

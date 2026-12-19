@@ -1,30 +1,33 @@
 // Turndown manager app: Board, Rooms, Handover, Settings, and New ticket (reached by its button).
 // For the manager and the people the manager authorises. Staff never use it: they talk in their WhatsApp chat.
-// In this preview it runs on a clearly labelled DEMO hotel kept in this browser. Nothing is ever sent.
-import './clock.js?v=15'; // first: the demo hotel's clock (the design's moment, then normal time)
-import * as store from './store.js?v=15';
-import { icon, logoMark } from './icons.js?v=15';
+// Signed out it runs the clearly labelled DEMO hotel kept in this browser (on the demo clock). Signed in it runs the
+// person's own hotel from its database (js/data.js), on the real clock in the hotel's time zone, with what their role
+// allows (core/access.js).
+import * as data from './data.js?v=17';
+import { icon, logoMark } from './icons.js?v=17';
 import {
-  ctx, esc, $, ago, hhmm, dayTime, me, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
-  photoThumb, thumb, photoImg, photoKey, emptyState, STATE_LABEL, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS, CATEGORY_LABELS,
-  isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate,
-} from './shell.js?v=15';
-import { roomFloors, floorName, roomSummary } from './rooms.js?v=15';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=15';
+  ctx, esc, $, ago, hhmm, dayTime, me, may, mayWork, managesHotel, isPerson, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
+  thumb, photoOf, hydratePhotos, emptyState, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS,
+  isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate, bridgeStatus, bridgeSends,
+} from './shell.js?v=17';
+import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=17';
+import { roomFloors, floorName, roomSummary } from './rooms.js?v=17';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=17';
 import {
-  ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention, relevantMessages,
+  ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention,
   locationHistory, openAttention, ticketById,
-} from '../core/conversation.js?v=15';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=15';
-import { draftFromManager, confirmDraft } from '../core/create.js?v=15';
-import { prepareHandover } from '../core/handover.js?v=15';
-import { handSendLinks } from '../core/channels.js?v=15';
-import { createDraft, approve } from '../core/outbox.js?v=15';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=15';
-import { locationLabel, extractLocation } from '../core/locations.js?v=15';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=15';
-import { authStorage } from './session.js?v=15';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords } from './hotel.js?v=15';
+} from '../core/conversation.js?v=17';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=17';
+import { draftFromManager, confirmDraft } from '../core/create.js?v=17';
+import { prepareHandover } from '../core/handover.js?v=17';
+import { handSendLinks } from '../core/channels.js?v=17';
+import { createDraft, approve } from '../core/outbox.js?v=17';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=17';
+import { locationLabel, extractLocation } from '../core/locations.js?v=17';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=17';
+import { authStorage } from './session.js?v=17';
+import { readPhoto, photoBlob } from './photo.js?v=17';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=17';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -37,7 +40,10 @@ Object.assign(ui, {
   nt: null, imp: { source: 'whatsapp', text: '', items: null, result: null },
 });
 const S = () => ctx.S;
-const commit = () => store.save();
+const real = () => !!ctx.S && !ctx.S.demo;
+// Every change goes through data.act(label, fn): fn(state) runs now and is saved (the demo: this browser; a real
+// hotel: its database, done again on a fresh record if someone saved first). fn must use the state it is given.
+const act = (label, fn) => data.act(label, fn);
 
 // ---------------------------------------------------------------- chrome
 const TABS = [['board', 'Board', 'board'], ['rooms', 'Rooms', 'rooms'], ['handover', 'Handover', 'handover'], ['settings', 'Settings', 'gear']];
@@ -50,16 +56,20 @@ function route() {
   const ok = page === 'new' || TABS.some((p) => p[0] === page);
   return { page: ok ? page : 'board', sub: sub || null, q };
 }
+const footDemo = () => `<b>Demo hotel.</b> ${esc(S().name)} is invented: its people, rooms, messages and photos (AI-made). Kept on this device. Nothing is ever sent.`;
+const ROLE_WORD = { owner: 'owner', manager: 'manager', supervisor: 'supervisor', viewer: 'view only' };
 function drawChrome(page) {
+  const foot = $('.app-foot .bar > span');
+  if (foot) foot.innerHTML = real() ? `<b>${esc(S().name)}.</b> Signed in as ${esc(me().name || signedInUser()?.name || 'you')} (${ROLE_WORD[me().role] || me().role}). Times in ${esc((S().tz || '').replace(/_/g, ' '))} time. Turndown sends nothing by itself.` : footDemo();
+  $('#reset').hidden = real();
   $('#nav').innerHTML = TABS.map(([id, label, ic]) => `<a href="#${id}" class="${page === id ? 'on' : ''}" ${page === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('');
   $('#newbtn').classList.toggle('on', page === 'new');
-  const u = signedInUser();
-  const name = u?.name || me().name;
-  if ($('#who')) $('#who').innerHTML = `<span class="avatar" style="background:var(--terra);width:32px;height:32px">${esc(name.split(' ').map((x) => x[0]).join('').slice(0, 2))}</span><span class="who-t"><b>${esc(name)}</b><small>${esc(S().name)} · ${u ? 'signed in, demo' : 'demo'}</small></span>`;
+  $('#newbtn').hidden = !may('manage');
+  for (const a of document.querySelectorAll('.app-foot a[href="#new/import"]')) a.hidden = !managesHotel();
 }
 
 // ---------------------------------------------------------------- BOARD
-const sinceMidnight = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const sinceMidnight = () => todayStart();
 function waitingTickets() { const s = S(); return s.tickets.filter((t) => t.state !== 'verified' && t.state !== 'cancelled' && isWaiting(s, t)); }
 
 function nudgeLine(e) {
@@ -131,6 +141,7 @@ function viewBoard() {
   const autos = s.audit.filter((e) => e.auto && !e.action.startsWith('flagged_') && !e.action.startsWith('resolved_'));
   const latest = autos[autos.length - 1];
   const conn = openAttention(s).filter((a) => a.type === 'connection');
+  if (real() && !s.tickets.length) return emptyBoard();
   const list = filteredTickets();
   const counts = { open: filteredTickets('open').length, waiting: filteredTickets('waiting').length, done: filteredTickets('done').length };
   if (isWide() && (!ui.sel || !ticketById(s, ui.sel))) ui.sel = (list.find((t) => t.state === 'in_progress' && t.photos.length) || list[0])?.id || null;
@@ -139,6 +150,7 @@ function viewBoard() {
   const tab = (k, l, n) => `<button type="button" class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${ui.tab === k}">${l}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
   return `
   <div class="page-h"><div><h1>Live board</h1><p id="board-sub">${open.length} open · ${waiting} waiting for approval</p></div></div>
+  ${bridgeWarning()}
   ${conn.map((a) => `<div class="note warn" role="alert">${icon('alert')} <b>${esc(a.title)}</b><br><small>${esc(a.detail)}</small> <button class="linkbtn" data-act="set-open" data-k="chat">Check the chat connection</button></div>`).join('')}
   <section class="nudge-strip" aria-label="What Nudge did">
     <span class="who"><span class="nudge-mark">${icon('spark')}</span>Nudge</span>
@@ -161,13 +173,38 @@ function viewBoard() {
   </div>`;
 }
 
+// A real hotel's first view: nothing invented, and what to do next.
+function emptyBoard() {
+  const s = S();
+  const steps = [];
+  if (managesHotel()) {
+    if (!s.rooms.length) steps.push(`<li><b>Set up your rooms.</b> <a href="#rooms">Create your room list</a> (Turndown knows a job's place by its room number).</li>`);
+    if (!s.staff.length) steps.push(`<li><b>Add your team.</b> <a href="#settings/staff">Settings, Staff</a>: names as they show in WhatsApp, and their department.</li>`);
+    steps.push(`<li><b>Connect the staff WhatsApp chat.</b> <a href="#settings/chat">Settings, Chat connection</a>: pair the Bridge with a code.</li>`);
+    steps.push(`<li><b>Give staff the report link.</b> <a href="#settings/chat">Print the hotel QR</a>: reports from it land here.</li>`);
+  }
+  if (may('manage')) steps.push(`<li><b>Or create a job yourself.</b> <a href="#new">New ticket</a>.</li>`);
+  return `<div class="page-h"><div><h1>Live board</h1><p id="board-sub">0 open · 0 waiting for approval</p></div></div>
+    ${bridgeWarning()}
+    <div class="card empty-start" style="max-width:720px"><h2 style="margin-top:0">No jobs yet</h2>
+      <p>${esc(s.name)}'s board is empty: nothing has been reported in the connected chat or the report link, and nobody has created a job.</p>
+      ${steps.length ? `<ol class="steps">${steps.join('')}</ol>` : '<p class="muted">You have view-only access: jobs appear here as soon as they are reported.</p>'}</div>`;
+}
+// The staff chat link, from the Bridge's own heartbeat (owners and managers can read it).
+function bridgeWarning() {
+  if (!real() || !ctx.bridges) return '';
+  const st = bridgeStatus();
+  if (st.state === 'none' || st.state === 'connected' || st.state === 'paused') return '';
+  return `<div class="note warn" role="alert">${icon('alert')} <b>Staff chat: ${esc(st.label)}</b><br><small>${esc(st.detail || 'Jobs reported in the chat meanwhile are read when it is back. Staff can use the report link.')}</small> <button class="linkbtn" data-act="set-open" data-k="chat">Check the chat connection</button></div>`;
+}
+
 // ---------------------------------------------------------------- the ticket panel (side panel on desktop, bottom sheet on phones)
 function timelineFor(t) {
   const s = S();
   const items = [];
   const who = (by) => (by === 'nudge' ? 'Nudge' : actorName(by));
   // The manager's own assignment is part of "Manager created ticket"; recurring faults show on the Rooms page.
-  const mgrAssign = t.source === 'manager' ? t.events.find((e) => e.type === 'state' && e.to === 'assigned' && e.by && String(e.by).startsWith('u')) : null;
+  const mgrAssign = t.source === 'manager' ? t.events.find((e) => e.type === 'state' && e.to === 'assigned' && isPerson(e.by)) : null;
   for (const e of t.events) {
     const auto = e.by === 'nudge' || e.auto;
     if (e === mgrAssign || e.type === 'recurring') continue;
@@ -190,11 +227,12 @@ function timelineFor(t) {
     else if (e.type === 'corrected') { title = `${who(e.by)} corrected the ticket`; sub = e.note || ''; }
     else if (e.type === 'progress' || e.type === 'note') { title = auto ? 'Nudge logged an update' : `${who(e.by)} added a note`; sub = e.note || ''; }
     else { title = e.type; sub = e.note || ''; }
-    items.push({ at: e.at, title, sub, cls: auto ? 'nudge' : e.by && String(e.by).startsWith('u') ? 'mgr' : '', rank: e.type === 'created' ? 0 : e.type === 'photo' ? 2 : 3 });
+    items.push({ at: e.at, title, sub, cls: auto ? 'nudge' : isPerson(e.by) ? 'mgr' : '', rank: e.type === 'created' ? 0 : e.type === 'photo' ? 2 : 3 });
   }
   for (const d of s.outbox.filter((x) => x.ticketId === t.id)) {
     if (d.by === 'nudge') items.push({ at: d.createdAt, title: 'Nudge drafted a message', sub: `To ${d.toName}: waiting for your approval`, cls: 'nudge', rank: 1 });
-    if (d.approvedAt) items.push({ at: d.approvedAt, title: 'Outgoing message approved', sub: s.demo ? `To ${first(d.toName)} on the authorised chat (demo: nothing really sent)` : `To ${d.toName}. Not sent by Turndown in this preview: send it by hand.`, cls: 'mgr', rank: 1 });
+    if (d.approvedAt) items.push({ at: d.approvedAt, title: `Outgoing message approved${d.approvedBy && isPerson(d.approvedBy) ? ` by ${actorName(d.approvedBy)}` : ''}`, sub: s.demo ? `To ${first(d.toName)} (demo: nothing is ever sent)` : d.state === 'sent' ? `To ${d.toName}` : `To ${d.toName || 'the next shift'}. Not sent by Turndown${d.state === 'failed' ? ': the Bridge could not send it' : ' yet'}.`, cls: 'mgr', rank: 1 });
+    if (d.sentAt && d.state === 'sent') items.push({ at: d.sentAt, title: 'Message sent by the Bridge', sub: `To ${d.toName} on WhatsApp`, cls: 'nudge', rank: 1 });
   }
   // Same minute: created, then the message, then the worker's photo, then what Nudge changed.
   items.sort((a, b) => a.at.slice(0, 16).localeCompare(b.at.slice(0, 16)) || a.rank - b.rank || a.at.localeCompare(b.at));
@@ -210,37 +248,39 @@ function ticketPanel(t) {
   const drafts = s.outbox.filter((m) => m.ticketId === t.id);
   const att = openAttention(s).filter((a) => a.ticketId === t.id);
   const editing = ui.editing === t.id;
-  const due = ACTIVE(t) ? dueAt(t, s.policy) : null;
   const staffOpts = s.staff.filter((x) => x.department !== 'management').map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(DEPARTMENTS[x.department].label)}</option>`).join('');
   const locOpts = [...s.rooms.map((r) => ['room:' + r.number, 'Room ' + r.number]), ...s.areas.map((a) => ['area:' + a.id, a.label])];
   const cur = t.location ? `${t.location.kind}:${t.location.id}` : '';
   const sel = (name, opts, val) => `<select data-fix="${name}" aria-label="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const work = mayWork(t);
   let third;
-  if (t.state === 'done') third = `<button class="btn small" data-act="signoff" data-id="${t.id}">${icon('check')} Approve</button>`;
+  if (!work) third = '';
+  else if (t.state === 'done') third = `<button class="btn small" data-act="signoff" data-id="${t.id}">${icon('check')} Approve</button>`;
   else if (t.state === 'verified') third = `<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>`;
   else if (ACTIVE(t)) third = `<button class="btn small" data-act="complete" data-id="${t.id}" ${t.assignee ? '' : 'disabled title="Assign it first"'}>${icon('check')} Complete</button>`;
   else third = '<span></span>';
   const fromLine = lastMsg
     ? `From: ${lastMsg.source === 'web' ? 'Staff report link' : lastMsg.source === 'import' ? 'Imported' : 'Authorised chat'} (${sender ? (sender.department === 'management' ? 'Manager' : 'Worker') : 'Sender'}, ${esc(first(lastMsg.fromName))})`
-    : `From: Turndown (${esc(t.reporterName || 'Manager')}, manager)`;
+    : `From: Turndown (${esc(t.reporterName || 'Manager')}, ${esc(ROLE_WORD[s.users.find((u) => u.id === t.reporter)?.role] || 'manager')})`;
   return `<div class="tp">
     <div class="spread"><h2>${esc(where(t))} · ${esc(taskOf(t))}</h2><span class="row tight">${statusPill(s, t)}</span></div>
     <dl class="kv">
       <dt>Assigned to</dt><dd>${t.assignee ? `<span class="who-cell">${avatar(t.assignee, 22)}${esc(actorName(t.assignee))}</span>` : 'Unassigned'}</dd>
       <dt>Department</dt><dd>${t.department ? esc(DEPARTMENTS[t.department].label) : 'Not sure yet'}</dd>
     </dl>
-    ${photo ? `<figure class="photo-big">${photoImg(photoKey(t), { cls: 'dphoto', alt: `${photo.purpose === 'completion' ? 'Completion photo' : 'Photo'} from ${first(photo.byName || actorName(photo.by))}, ${dayTime(photo.at)} (AI-made demo picture)` })}</figure>` : ''}
+    ${photo ? `<figure class="photo-big">${photoOf(t, photo, { cls: 'dphoto', alt: `${photo.purpose === 'completion' ? 'Completion photo' : 'Photo'} from ${first(photo.byName || actorName(photo.by))}, ${dayTime(photo.at)}` })}</figure>` : ''}
     <div class="from">${icon('chat')} ${fromLine}</div>
     ${lastMsg && (lastMsg.text || lastMsg.photo) ? `<div class="reply">${lastMsg.text ? esc(lastMsg.text) : `${icon('camera')} Photo`}<small>Latest reply · ${esc(lastMsg.fromName)} · ${ago(lastMsg.at)}${lastMsg.extract?.language && lastMsg.extract.language !== 'en' ? ' · ' + LANG_NAMES[lastMsg.extract.language] : ''}</small></div>` : ''}
     ${t.safety ? `<p class="note warn">${icon('shield')} Safety-critical. A person must check and sign it off. A photo is evidence, not proof the repair is safe.</p>` : ''}
     ${att.length ? `<p class="note warn">${icon('alert')} ${esc(att[0].title)}</p>` : ''}
-    <div class="tp-acts">
+    ${work ? `<div class="tp-acts">
       <button class="btn small ghost" data-act="review" data-id="${t.id}">Review</button>
       <button class="btn small ghost" data-act="reassign-toggle" data-id="${t.id}" ${ACTIVE(t) ? '' : 'disabled'}>${t.assignee ? 'Reassign' : 'Assign'}</button>
       ${third}
-    </div>
-    ${ui.reassign === t.id && ACTIVE(t) ? `<label class="sr" for="re-${t.id}">Assign to</label><select id="re-${t.id}" data-reassign="${t.id}"><option value="">Choose a person…</option>${staffOpts}</select><small class="muted">Nothing is sent to them: tell them in the chat, or approve a message from New ticket.</small>` : ''}
-    ${editing ? `<div class="card flat fix"><h3>Correct what Nudge understood</h3>
+    </div>` : `<p class="muted small">${me().role === 'viewer' ? 'View only: you can see this job but not change it.' : 'This job belongs to another department: you can see it but not change it.'}</p>`}
+    ${work && !editing && t.state !== 'cancelled' ? `<button type="button" class="linkbtn small tp-fix" data-act="edit" data-id="${t.id}">Correct details${ACTIVE(t) ? ' or cancel' : ''}</button>` : ''}
+    ${work && ui.reassign === t.id && ACTIVE(t) ? `<label class="sr" for="re-${t.id}">Assign to</label><select id="re-${t.id}" data-reassign="${t.id}"><option value="">Choose a person…</option>${staffOpts}</select><small class="muted">Nothing is sent to them: tell them in the chat, or approve a message from New ticket.</small>` : ''}
+    ${work && editing ? `<div class="card flat fix"><h3>Correct what Nudge understood</h3>
       <label>Task<input type="text" data-fix="task" value="${esc(taskOf(t))}"></label>
       <label>Where ${sel('location', locOpts, cur)}</label>
       <label>Department ${sel('department', [['', 'None'], ...Object.entries(DEPARTMENTS).map(([k, v]) => [k, v.label])], t.department || '')}</label>
@@ -248,8 +288,15 @@ function ticketPanel(t) {
       <label class="check"><input type="checkbox" data-fix="safety" ${t.safety ? 'checked' : ''}> <span>Safety-critical (needs a person's sign-off)</span></label>
       <div class="row" style="margin-top:10px"><button class="btn small" data-act="save-fix" data-id="${t.id}">Save correction</button>${t.state === 'done' ? `<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>` : ''}${ACTIVE(t) ? `<button class="btn small ghost" data-act="cancel" data-id="${t.id}">Cancel ticket</button>` : ''}</div><p class="muted small">What it was before is kept in the history.</p></div>` : ''}
     <h3>Ticket timeline</h3><ul class="timeline">${timelineFor(t)}</ul>
-    ${drafts.length && !s.demo ? `<h3>Messages about it</h3>${drafts.map((d) => `<div class="card mini"><span class="pill ${d.state === 'approved' ? 'sand' : ''}">${{ draft: 'Waiting for approval', approved: 'Approved, not sent', rejected: 'Not sent' }[d.state] || d.state}</span><p style="margin:8px 0">${esc(d.body)}</p>${d.state === 'approved' && d.to ? `<small class="muted">Turndown sent nothing. Send it yourself:</small><div class="row" style="margin-top:6px">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : ''}</div>`).join('')}` : ''}
+    ${drafts.length ? `<h3>Messages about it</h3>${drafts.map(messageCard).join('')}` : ''}
   </div>`;
+}
+// One outgoing message and what really happened to it. "Sent" only when the Bridge acknowledged it.
+function messageCard(d) {
+  const queued = d.state === 'approved' && real() && !!ctx.queued?.has(d.id);
+  const word = { draft: 'Waiting for approval', approved: queued ? 'Approved, the Bridge sends it' : 'Approved, not sent', rejected: 'Not sent', sent: `Sent by the Bridge${d.sentAt ? ' ' + dayTime(d.sentAt) : ''}`, failed: 'Not sent: the Bridge could not send it' }[d.state] || d.state;
+  const byHand = (d.state === 'approved' && !queued) || d.state === 'failed';
+  return `<div class="card mini"><span class="pill ${d.state === 'sent' ? 'sage' : d.state === 'approved' ? 'sand' : d.state === 'failed' ? 'bad' : ''}">${esc(word)}</span><p style="margin:8px 0">${esc(d.body)}</p>${byHand && d.to ? `<small class="muted">Turndown has not sent it. Send it yourself:</small><div class="row" style="margin-top:6px">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : byHand ? '<small class="muted">Turndown has not sent it, and there is no number for it: tell them yourself.</small>' : ''}</div>`;
 }
 function openTicket(id) {
   const t = ticketById(S(), id);
@@ -279,8 +326,8 @@ function attentionCard(a) {
   let acts = '';
   switch (a.type) {
     case 'external_message':
-      body += `<label class="sr" for="ed-${a.id}">Message</label><textarea id="ed-${a.id}" rows="3" data-editbody="${a.id}">${esc(draft?.body || a.detail)}</textarea><small class="muted">To ${esc(draft?.toName || '')}. Turndown never sends it: once approved you send it yourself.</small>`;
-      acts = btn('approve', `${icon('check')} Approve`) + btn('dismiss', "Don't send", 'small ghost');
+      body += `<label class="sr" for="ed-${a.id}">Message</label><textarea id="ed-${a.id}" rows="3" data-editbody="${a.id}">${esc(draft?.body || a.detail)}</textarea><small class="muted">To ${esc(draft?.toName || '')}. ${real() && bridgeSends() && draft?.to ? 'Once approved, the hotel\'s Bridge sends it; it shows as Sent only when the Bridge reports it sent.' : 'Turndown does not send it: once approved you send it yourself.'}</small>`;
+      acts = btn('approve', `${icon('check')} ${real() && bridgeSends() && draft?.to ? 'Approve, the Bridge sends it' : 'Approve, send by hand'}`) + btn('dismiss', "Don't send", 'small ghost');
       break;
     case 'safety_signoff': acts = btn('signoff', `${icon('shield')} Checked, sign off`) + btn('reopen', 'Not right, reopen', 'small ghost'); break;
     case 'conflict': acts = btn('reopen', 'Reopen the job') + btn('keep', 'Keep it completed', 'small ghost'); break;
@@ -297,6 +344,7 @@ function attentionCard(a) {
       break;
     default: acts = btn('ack', 'Got it', 'small ghost');
   }
+  if (!(t ? mayWork(t) : managesHotel())) acts = '';
   if (t) acts += `<button class="btn small ghost" type="button" data-act="open-ticket" data-id="${t.id}">Open ticket</button>`;
   return `<article class="att card flat" data-attcard="${a.id}" data-type="${a.type}">
     <div class="spread"><span class="pill ${ATT_TONE[a.type] || ''}">${esc(ATT_LABEL[a.type] || a.type)}</span><small class="muted">${ago(a.at)}</small></div>
@@ -309,7 +357,7 @@ function signoffCard(t) {
     <h3>${esc(where(t))} · ${esc(taskOf(t))} <span class="muted small">${ticketNo(t)}</span></h3>
     ${lu.by ? `<blockquote class="orig">${avatar(lu.msg?.from, 24)}<span><b>${esc(lu.by)}</b><br>${esc(lu.text)}</span></blockquote>` : ''}
     <p class="att-detail">Reported done. Your sign-off closes it and records it in the room history.</p>
-    <div class="row acts"><button class="btn small" data-act="signoff" data-id="${t.id}">${icon('check')} Approve &amp; close</button><button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button><button class="btn small ghost" data-act="open-ticket" data-id="${t.id}">Open ticket</button></div></article>`;
+    <div class="row acts">${mayWork(t) ? `<button class="btn small" data-act="signoff" data-id="${t.id}">${icon('check')} Approve &amp; close</button><button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>` : ''}<button class="btn small ghost" data-act="open-ticket" data-id="${t.id}">Open ticket</button></div></article>`;
 }
 const ATT_ORDER = ['connection', 'safety_signoff', 'conflict', 'escalation', 'uncertain', 'suggestion', 'unassigned', 'external_message', 'overdue'];
 function needsDrawer() {
@@ -338,19 +386,27 @@ function roomState(s, r) {
   return 'ready';
 }
 const ROOM_WORD = { ready: ['Ready', 'check'], cleaning: ['Cleaning', 'broom'], attention: ['Attention', 'wrench'] };
+const locExists = (key) => { const [kind, id] = String(key).split(':'); return kind === 'room' ? S().rooms.some((r) => r.number === id) : S().areas.some((a) => a.id === id); };
+// A real hotel with no room list yet (the test hotel has none): make rooms 1..N, or set them up in Settings.
+function emptyRooms() {
+  const n = ctx.hotel?.rooms || 0;
+  return `<div class="page-h"><div><h1>Rooms</h1><p>No rooms yet. Turndown knows where a job is by its room number, so the list comes first.</p></div></div>
+    <div class="card" style="max-width:720px">${managesHotel() ? `${n ? `<p>Your hotel was set up with <b>${n} rooms</b>. Create rooms numbered 1 to ${n} now, then rename them or put them on floors in Settings.</p>
+      <div class="row"><button class="btn" type="button" data-act="rooms-create" data-n="${n}">Create rooms 1 to ${n}</button><a class="btn ghost" href="#settings/hotel">Enter my own room numbers</a></div>` : `<p>Add your room numbers in Settings.</p><a class="btn" href="#settings/hotel">Add rooms</a>`}` : '<p class="muted">The hotel\'s owner or manager adds the room list.</p>'}</div>`;
+}
 function viewRooms() {
   const s = S();
+  if (!s.rooms.length && !s.areas.length && real()) return emptyRooms();
   const f = ui.roomFilter;
   const openAt = (kind, id) => s.tickets.filter((t) => (ACTIVE(t) || t.state === 'done') && t.location && t.location.kind === kind && String(t.location.id) === String(id));
   // Every room on the one room list is drawn on its floor; the ground floor also has the common areas.
   const floors = roomFloors(s);
   // On a phone the panel is a sheet that opens on a tap, so no tile looks chosen until then.
   const selKey = isWide() ? ui.room : null;
-  if (!ui.room) {
+  if (!ui.room || !locExists(ui.room)) {
     const firstAttention = s.rooms.find((r) => roomState(s, r) === 'attention' && s.tickets.some((t) => t.room === r.number && t.recurring && ACTIVE(t))) || s.rooms.find((r) => roomState(s, r) === 'attention');
-    ui.room = firstAttention ? 'room:' + firstAttention.number : 'room:' + s.rooms[0].number;
+    ui.room = firstAttention ? 'room:' + firstAttention.number : s.rooms[0] ? 'room:' + s.rooms[0].number : s.areas[0] ? 'area:' + s.areas[0].id : null;
   }
-  const count = (k) => s.rooms.filter((r) => roomState(s, r) === k).length;
   const chip = (k, l) => `<button type="button" class="chip ${f === k ? 'on' : ''}" data-act="room-filter" data-f="${k}" aria-pressed="${f === k}">${l}</button>`;
   const tile = (r) => {
     const st = roomState(s, r);
@@ -370,11 +426,14 @@ function viewRooms() {
   const groundRooms = roomTiles(0);
   const groundAreas = f === 'all' || f === 'areas' ? s.areas.map(areaTile).join('') : '';
   const areasHtml = groundRooms || groundAreas ? `<section class="floor"><h2>${floorName(0)}</h2>${groundRooms ? `<div class="tiles">${groundRooms}</div>` : ''}${groundAreas ? `<div class="tiles areas"${groundRooms ? ' style="margin-top:10px"' : ''}>${groundAreas}</div>` : ''}</section>` : '';
+  // Rooms nobody has put on a floor yet (a new hotel's rooms 1..N) are drawn too, never left out.
+  const noFloor = f === 'areas' ? '' : s.rooms.filter((r) => r.floor == null).map(tile).join('');
+  const noFloorHtml = noFloor ? `<section class="floor"><h2>No floor set</h2><div class="tiles">${noFloor}</div>${managesHotel() ? '<p class="muted small" style="margin:8px 0 0"><a href="#settings/hotel">Put rooms on floors in Settings</a></p>' : ''}</section>` : '';
   return `<div class="page-h"><div><h1>Rooms</h1><p>${esc(roomSummary(s))}. Live room status from the staff chat, open tasks and each room's history.</p><p class="muted small phone-only tap-hint">Tap a room to see its tasks and history.</p></div></div>
     <div class="rooms-grid">
-      <div><div class="chips" role="group" aria-label="Show">${chip('all', 'All')}${chip('ready', 'Ready')}${chip('attention', 'Attention')}${chip('cleaning', 'Cleaning')}${chip('areas', 'Common Areas')}</div>${floorsHtml}${areasHtml || ''}${!floorsHtml && !areasHtml ? emptyState('No rooms match.') : ''}
+      <div><div class="chips" role="group" aria-label="Show">${chip('all', 'All')}${chip('ready', 'Ready')}${chip('attention', 'Attention')}${chip('cleaning', 'Cleaning')}${chip('areas', 'Common Areas')}</div>${floorsHtml}${areasHtml || ''}${noFloorHtml}${!floorsHtml && !areasHtml && !noFloorHtml ? emptyState(f === 'areas' && !s.areas.length ? 'No common areas yet.' : 'No rooms match.') : ''}
         </div>
-      <aside class="side card" id="room-side" aria-label="Room">${roomPanel(ui.room)}</aside>
+      <aside class="side card" id="room-side" aria-label="Room">${ui.room ? roomPanel(ui.room) : emptyState('Choose a room.')}</aside>
     </div>`;
 }
 const SHORT_CAT = { hvac: 'AC', hot_water: 'hot water', plumbing: 'plumbing', electrical: 'electrical', tv_wifi: 'TV / Wi-Fi', lock: 'lock', appliance: 'appliance', furniture: 'fixtures', pest: 'pest' };
@@ -401,28 +460,25 @@ function roomPanel(locKey) {
     <h3 style="margin-top:16px">Open tasks (${open.length})</h3>
     ${open.length ? `<ul class="tasklist">${open.map((t) => `<li><button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(taskOf(t))}</button><span class="row tight">${t.assignee ? `${avatar(t.assignee, 22)}<small>${esc(first(actorName(t.assignee)))}</small>` : '<small class="muted">Unassigned</small>'}</span></li>`).join('')}</ul>` : '<p class="muted">Nothing open.</p>'}
     <h3>Latest update from worker</h3>
-    ${latest ? `<figure class="photo-big">${photoImg(photoKey(lt), { cls: 'dphoto', alt: 'Latest photo from the worker (AI-made demo picture)' })}<figcaption><b>${esc(latest.fromName)}</b>${latest.text ? `: “${esc(latest.text)}”` : ''}<br><small class="muted">${icon('chat')} ${latest.source === 'web' ? 'Via the report link' : latest.source === 'import' ? 'Imported' : 'Via WhatsApp'} · ${dayTime(latest.at)}</small></figcaption></figure>` : '<p class="muted">No photos yet.</p>'}
+    ${latest ? `<figure class="photo-big">${photoOf(lt, lt?.photos.find((p) => p.messageId === latest.id) || { ...latest.photo, at: latest.at }, { cls: 'dphoto', alt: 'Latest photo from the worker' })}<figcaption><b>${esc(latest.fromName)}</b>${latest.text ? `: “${esc(latest.text)}”` : ''}<br><small class="muted">${icon('chat')} ${latest.source === 'web' ? 'Via the report link' : latest.source === 'import' ? 'Imported' : 'Via WhatsApp'} · ${dayTime(latest.at)}</small></figcaption></figure>` : '<p class="muted">No photos yet.</p>'}
     ${rec ? `<div class="insight">${icon('spark')}<span><b>Nudge insight:</b> ${esc(recText)}</span></div>` : ''}
     <h3>Past fixes (${fixes.length})</h3>
-    ${fixes.length ? `<ul class="tasklist">${fixes.slice(0, 6).map((t) => `<li><button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(taskOf(t))}</button><small class="muted">${new Date(t.doneAt || t.updatedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })} · ${esc(first(actorName(t.assignee)))}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing recorded yet.</p>'}
-    <a class="btn big block" style="margin-top:12px" href="#new?loc=${encodeURIComponent(locKey)}">${icon('plus')} Ticket for ${room ? 'room ' + esc(id) : esc(label)}</a>`;
+    ${fixes.length ? `<ul class="tasklist">${fixes.slice(0, 6).map((t) => `<li><button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(taskOf(t))}</button><small class="muted">${shortDate(t.doneAt || t.updatedAt)} · ${esc(first(actorName(t.assignee)))}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing recorded yet.</p>'}
+    ${room && managesHotel() ? `<h3>Housekeeping status</h3><label class="sr" for="room-hk">Housekeeping status of room ${esc(id)}</label><select id="room-hk" data-roomhk="${esc(id)}">${Object.entries(HK_LABEL).map(([k, l]) => `<option value="${k}" ${room.hk === k ? 'selected' : ''}>${l}</option>`).join('')}</select><small class="muted">Changes the room's status on this board (recorded under your name). Nothing is sent.</small>` : ''}
+    ${may('manage') ? `<a class="btn big block" style="margin-top:12px" href="#new?loc=${encodeURIComponent(locKey)}">${icon('plus')} Ticket for ${room ? 'room ' + esc(id) : esc(label)}</a>` : ''}`;
 }
 
 // ---------------------------------------------------------------- HANDOVER
 const SHIFTS = { morning: ['Morning shift', 6, 14, 'evening shift'], evening: ['Evening shift', 14, 22, 'night shift'], night: ['Night shift', 22, 30, 'morning shift'] };
 const pad = (n) => String(n).padStart(2, '0');
-const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+// The shift now, on the hotel's clock (a real hotel: its time zone; the demo: the demo clock).
 function currentShift(now = new Date()) {
-  const h = now.getHours();
-  if (h >= 6 && h < 14) return ['morning', ymd(now)];
-  if (h >= 14 && h < 22) return ['evening', ymd(now)];
-  const d = new Date(now); if (h < 6) d.setDate(d.getDate() - 1);
-  return ['night', ymd(d)];
+  const w = wallNow(now);
+  if (w.h >= 6 && w.h < 14) return ['morning', ymdOf(now)];
+  if (w.h >= 14 && w.h < 22) return ['evening', ymdOf(now)];
+  return ['night', w.h < 6 ? ymdOf(atWall(w.y, w.m, w.d - 1, 12)) : ymdOf(now)];
 }
 const PRIO_PILL = { urgent: ['Urgent', 'terra'], high: ['High', 'peach'], normal: ['Medium', 'sand'], low: ['Low', ''] };
-const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const dateWords = (d) => `${DAY[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`; // "Tue 21 Jan 2025"
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 // The handover note, written from the same lists the Handover tables show (so its numbers are the tables' numbers).
 function handoverNote({ s, name, next, day, done, todo, reports, checks, label, progress }) {
@@ -460,12 +516,14 @@ function viewHandover() {
   const key = ui.shift || cKey;
   const date = ui.hoDate || cDate;
   const [name, a, b, next] = SHIFTS[key];
-  const base = new Date(date + 'T00:00:00');
-  const from = new Date(base.getTime() + a * 3600e3);
-  const to = new Date(base.getTime() + b * 3600e3);
+  const [yy, mm, dd] = date.split('-').map(Number);
+  const base = atWall(yy, mm, dd);
+  const from = atWall(yy, mm, dd, a);
+  const to = atWall(yy, mm, dd, b);
   const now = new Date();
   const h = prepareHandover(s, { from, to, shiftName: name, nextShiftName: next, now: to < now ? to : now });
   ui.handover = h;
+  ui.hoShift = { shiftKey: key, day: date };
   const inShift = (d) => d && new Date(d) >= from && new Date(d) < to;
   const done = s.tickets.filter((t) => ['done', 'verified'].includes(t.state) && inShift(t.doneAt)).sort((x, y) => x.doneAt.localeCompare(y.doneAt));
   // Still to do: open jobs due by the end of this shift (later ones belong to the next shift's list).
@@ -502,9 +560,10 @@ function viewHandover() {
           ${reports.length ? reports.slice(0, 4).map((t) => { const m = s.messages[t.messageIds[0]]; return `<div class="report-card">${t.photos.length ? thumb(t) : `<span class="thumb" style="display:grid;place-items:center;background:var(--cream-2)">${icon('chat')}</span>`}<div><b>${esc(t.reporterName || '')}</b>: “${esc(m?.text || taskOf(t))}”<br><small class="nudge-made">${icon('spark')} Nudge created ticket ${ticketNo(t)}</small> <small class="muted">· ${hhmm(t.createdAt)}</small> <button class="linkbtn small" data-act="open-ticket" data-id="${t.id}">Open</button></div></div>`; }).join('') + (reports.length > 4 ? `<p class="muted small" style="margin:8px 0 0">and ${reports.length - 4} more on the board.</p>` : '') : '<p class="muted">No new reports from staff in this shift.</p>'}</section>
         <section class="card"><div class="panel-h"><h2>Needs checking (${plural(checks.length, 'item')})</h2></div>
           ${checks.length ? checks.slice(0, 4).map(checkCard).join('') : '<p class="muted">Nothing.</p>'}</section>
-        <section class="card"><div class="panel-h"><h2>Handover note</h2><button class="btn small ghost" data-act="ho-edit">${ui.hoEdit ? 'Done editing' : 'Edit'}</button></div>
+        ${real() && !s.tickets.length ? `<p class="muted small">Nothing has happened in ${esc(s.name)} yet: the handover fills in as jobs are reported and done.</p>` : ''}
+        <section class="card"><div class="panel-h"><h2>Handover note</h2>${may('manage') ? `<button class="btn small ghost" data-act="ho-edit">${ui.hoEdit ? 'Done editing' : 'Edit'}</button>` : ''}</div>
           <label class="sr" for="ho-text">Handover note</label><textarea id="ho-text" class="note-box" rows="12" ${ui.hoEdit ? '' : 'readonly'}>${esc(ui.hoText)}</textarea>
-          <div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="ho-approve">Approve &amp; share</button></div>
+          ${may('manage') ? '<div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="ho-approve">Approve &amp; share</button></div>' : ''}
 </section>
         ${(s.handovers || []).length ? `<section class="card"><h2>Approved handovers</h2><ul class="plain">${s.handovers.slice(0, 5).map((x) => `<li><b>${esc(x.shiftName)}</b> <small class="muted">${dayTime(x.at)} · ${esc(actorName(x.by))}</small></li>`).join('')}</ul></section>` : ''}
       </div>
@@ -514,35 +573,39 @@ function viewHandover() {
 // ---------------------------------------------------------------- NEW TICKET (and Import, as a small link inside it)
 function freshNt(loc = '') { return { what: '', loc, who: '', due: '', prio: 'normal', photo: null, msg: '', edited: false, touched: {}, result: null }; }
 // The first visit shows the example from the design (Marco, the AC in room 12, today by 4pm); change any of it.
+// (Demo only: a real hotel's form starts empty.)
 function exampleNt() {
   const n = freshNt('room:12');
-  const due = new Date(); due.setHours(16, 0, 0, 0);
-  if (due < new Date()) due.setDate(due.getDate() + 1);
-  Object.assign(n, { what: 'Fix the AC', who: 'mt1', due: toLocal(due.toISOString()), example: true });
+  const w = wallNow();
+  let due = atWall(w.y, w.m, w.d, 16);
+  if (due < new Date()) due = atWall(w.y, w.m, w.d + 1, 16);
+  Object.assign(n, { what: 'Fix the AC', who: 'mt1', due: toLocalInput(due.toISOString()), example: true });
   return n;
-}
-const toLocal = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
-function dueWords(due) {
-  if (!due) return '';
-  const d = new Date(due);
-  const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: d.getMinutes() ? '2-digit' : undefined }).replace(' ', '').toLowerCase();
-  const today = new Date().toDateString() === d.toDateString();
-  const tomorrow = new Date(Date.now() + 864e5).toDateString() === d.toDateString();
-  return today ? `today by ${t}` : tomorrow ? `tomorrow by ${t}` : `by ${d.toLocaleDateString('en-US', { weekday: 'short' })} ${t}`;
 }
 function ntMessage(n) {
   const s = S();
   const p = s.staff.find((x) => x.id === n.who);
   const [kind, id] = (n.loc || ':').split(':');
   const place = kind === 'room' ? `room ${id}` : kind === 'area' ? `the ${locationLabel({ kind, id }, s.areas)}` : '';
-  let what = n.what.trim().replace(/[.!]+$/, '');
+  let what = n.what.trim().replace(/[.!?]+$/, '');
   if (!what) return '';
-  what = what[0].toLowerCase() + what.slice(1);
-  const mentions = place && new RegExp(`\\b${id}\\b|${place}`, 'i').test(what);
-  const due = dueWords(n.due);
+  // The place, the time and the urgency are said once, at the end ("Leaking tap room 23 urgent" read
+  // "could you leaking tap room 23 urgent today by 4pm?" before).
+  const reEsc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (kind === 'room') what = what.replace(new RegExp(`(\\b(in|at|for|to)\\s+)?\\b(room|rm|habitaci[oó]n|chambre|zimmer|quarto|camera)?\\s*#?${reEsc(id)}\\b`, 'ig'), ' ');
+  else if (kind === 'area') what = what.replace(new RegExp(`(\\b(in|at)\\s+)?(\\bthe\\s+)?\\b${reEsc(locationLabel({ kind, id }, s.areas))}\\b`, 'ig'), ' ');
+  what = what.replace(/\b(urgent(ly)?|asap|right away|today|tonight|tomorrow|(by|before)\s+\d{1,2}(:\d{2})?\s*(am|pm)?)\b/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:-]+|[\s,;:-]+$/g, '');
+  const lower = what ? what[0].toLowerCase() + what.slice(1) : '';
+  let ask; let prep = ' in ';
+  if (!lower) ask = 'take a look';
+  else if (/^(extra|more|fresh|spare|new)\b/.test(lower)) { ask = `bring ${lower}`; prep = ' to '; }
+  else if (ASK_VERB.test(lower)) ask = lower;
+  else ask = `look at the ${lower.replace(/^(the|a|an)\s+/, '')}`;
+  const due = dueWords(fromLocalInput(n.due));
   const urgent = n.prio === 'urgent' ? 'It is urgent. ' : '';
-  return `${p ? `Hi ${first(p.name)}, ` : ''}could you ${what}${place && !mentions ? ` in ${place}` : ''}${due ? ' ' + due : ''}? ${urgent}Please send a photo and a short update when done.`;
+  return `${p ? `Hi ${first(p.name)}, ` : ''}could you ${ask}${place ? prep + place : ''}${due ? ' ' + due : ''}? ${urgent}Please send a photo and a short update when done.`;
 }
+const ASK_VERB = /^(fix|clean|check|replace|repair|take|bring|change|deliver|restock|refill|mop|tighten|install|look|set|make|empty|move|remove|open|close|turn|unblock|vacuum|hoover|prepare|put|send|collect|hang|paint|test|reset|bleed|service|swap|top up|wipe|tidy|strip|order|call|help|sort|get|do|drop|inspect|lock|unlock|switch|plug|unplug|reboot|restart|adjust|charge|wash|dry|iron|fold|polish|dust|spray|treat|patch|seal|glue|oil|grease|unclog|descale|defrost|shampoo)\b/;
 function ntSmartFill(n) {
   // Nudge reads what the manager typed and fills what is still empty: the place, who, when, how urgent.
   const s = S();
@@ -550,7 +613,7 @@ function ntSmartFill(n) {
   const d = draftFromManager(s, n.what, new Date());
   if (!d.ok) return;
   if (!n.touched.loc && d.location && !d.location.unknown) n.loc = `${d.location.kind}:${d.location.id}`;
-  if (!n.touched.due && d.deadline) n.due = toLocal(d.deadline);
+  if (!n.touched.due && d.deadline) n.due = toLocalInput(d.deadline);
   if (!n.touched.prio && d.priority === 'urgent') n.prio = 'urgent';
   if (!n.touched.who) {
     let dept = d.department;
@@ -559,25 +622,28 @@ function ntSmartFill(n) {
     if (pick) n.who = pick;
   }
 }
+const notForYou = (what) => `<a class="back" href="#board">${icon('back')} Back to board</a><div class="page-h"><div><h1>${esc(what)}</h1><p>${me().role === 'viewer' ? 'You have view-only access to this hotel: you can see the board but not change it.' : 'Importing is for the hotel\'s owner or a manager.'}</p></div></div>`;
 function viewNew(sub) {
-  if (sub === 'import') return viewImport();
+  if (sub === 'import') return managesHotel() ? viewImport() : notForYou('Import');
+  if (!may('manage')) return notForYou('New ticket');
   const s = S();
   const q = route().q;
-  if (!ui.nt) ui.nt = q.get('loc') ? freshNt(q.get('loc')) : exampleNt();
+  if (!ui.nt) ui.nt = q.get('loc') || real() ? freshNt(q.get('loc') || '') : exampleNt();
   if (q.get('loc') && !ui.nt.touched.loc && ui.nt.loc !== q.get('loc')) { ui.nt.loc = q.get('loc'); ui.nt.touched.loc = true; }
   const n = ui.nt;
   if (!n.edited) n.msg = ntMessage(n);
   const p = s.staff.find((x) => x.id === n.who);
   const rooms = s.rooms.map((r) => `<option value="room:${r.number}" ${n.loc === 'room:' + r.number ? 'selected' : ''}>Room ${r.number}</option>`).join('');
   const areas = s.areas.map((a) => `<option value="area:${a.id}" ${n.loc === 'area:' + a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('');
-  const people = Object.entries(DEPARTMENTS).filter(([k]) => k !== 'management').map(([k, v]) => { const xs = s.staff.filter((x) => x.department === k && x.active !== false); return xs.length ? `<optgroup label="${v.label}">${xs.map((x) => `<option value="${x.id}" ${n.who === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
+  const people = Object.entries(DEPARTMENTS).filter(([k]) => k !== 'management' && may('manage', k)).map(([k, v]) => { const xs = s.staff.filter((x) => x.department === k && x.active !== false); return xs.length ? `<optgroup label="${v.label}">${xs.map((x) => `<option value="${x.id}" ${n.who === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
   let result = '';
-  if (n.result) {
-    const t = ticketById(s, n.result.id);
+  const made = n.result ? ticketById(s, n.result.id) : null;
+  if (made) {
+    const t = made;
     const d = n.result.draftId ? s.outbox.find((x) => x.id === n.result.draftId) : null;
     result = `<div class="card ok-card fade-in" id="nt-result" style="margin-bottom:18px"><div class="label">${icon('check')} Ticket ${ticketNo(t)} created</div>
       <p style="margin:0 0 6px"><b>${esc(where(t))} · ${esc(taskOf(t))}</b>, ${t.assignee ? 'assigned to ' + esc(actorName(t.assignee)) : 'not assigned yet'}.</p>
-      ${d ? `<p class="small" style="margin:0 0 8px">Message approved. <b>Nothing has really been sent</b>: the demo hotel and this preview never deliver messages. Send it yourself from your phone:</p><div class="row">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : '<p class="small" style="margin:0">Saved without a message. Nobody was told.</p>'}
+      ${d ? (n.result.queued ? `<p class="small" style="margin:0 0 8px">Message approved and handed to the hotel's Bridge, which sends it from the hotel's WhatsApp. It shows as <b>Sent</b> on the ticket only once the Bridge reports it sent.</p>` : `<p class="small" style="margin:0 0 8px">Message approved. <b>Nothing has been sent</b>: ${s.demo ? 'the demo hotel never sends messages' : 'Turndown sends nothing by itself here (no Bridge with sending switched on)'}. Send it yourself from your phone:</p>${d.to ? `<div class="row">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : `<p class="small muted" style="margin:0">${esc(actorName(t.assignee))} has no WhatsApp number in Settings: copy the message instead.</p>`}`) : '<p class="small" style="margin:0">Saved without a message. Nobody was told.</p>'}
       <div class="row" style="margin-top:10px"><button class="btn small" data-act="nt-open" data-id="${t.id}">Open on the board</button><button class="btn small ghost" data-act="nt-another">New ticket</button></div></div>`;
   }
   return `<a class="back" href="#board">${icon('back')} Back to board</a>
@@ -596,7 +662,7 @@ function viewNew(sub) {
             <label class="${n.prio === 'normal' ? 'on' : ''}"><input type="radio" name="nt-prio" value="normal" ${n.prio === 'normal' ? 'checked' : ''}>Normal</label>
             <label class="urgent ${n.prio === 'urgent' ? 'on' : ''}"><input type="radio" name="nt-prio" value="urgent" ${n.prio === 'urgent' ? 'checked' : ''}>Urgent</label></div></div>
         </div>
-        <div class="field"><span class="label" style="margin:0">Photo (optional)</span><label class="upload" for="nt-photo">${icon('camera')} <span id="nt-photo-name">${n.photo ? esc(n.photo) : 'Add a photo'}</span></label><input type="file" id="nt-photo" accept="image/*" hidden></div>
+        <div class="field"><span class="label" style="margin:0">Photo (optional)</span><label class="upload" for="nt-photo">${icon('camera')} <span id="nt-photo-name">${n.photo ? esc(n.photo.name) : 'Add a photo'}</span></label><input type="file" id="nt-photo" accept="image/*" hidden>${real() ? '<small class="muted">Kept in your hotel\'s private photo store; only your hotel\'s people see it.</small>' : ''}</div>
       </form>
       <div class="card assist">
         <h2>${icon('spark')} Nudge message assist</h2>
@@ -606,13 +672,13 @@ function viewNew(sub) {
         <textarea id="nt-msg" rows="5" placeholder="Nudge writes this once you say what needs doing.">${esc(n.msg)}</textarea>
         <small class="muted">You approve these exact words. Edit them as you like.</small>
         <div class="next-box"><b>What happens next</b><ol>
-          <li>Once approved, ${p ? esc(first(p.name)) : 'they'} get${p ? 's' : ''} the message on the authorised WhatsApp chat.</li>
-          <li>Nudge reads ${p ? 'the' : 'their'} reply and records the update on the ticket.</li>
+          ${bridgeSends() ? `<li>Once approved, the hotel's Bridge sends it to ${p ? esc(first(p.name)) : 'them'} from the hotel's WhatsApp.</li>` : `<li>Once approved, you send it to ${p ? esc(first(p.name)) : 'them'} yourself with one tap (WhatsApp or SMS on your phone).</li>`}
+          <li>Nudge reads ${p ? 'the' : 'their'} reply in the staff chat and records the update on the ticket.</li>
           <li>Anything unclear is flagged for your review.</li></ol>
-          <p class="muted small" style="margin:8px 0 0">${icon('alert')} Demo hotel: nothing really leaves this device. Approving also gives you a one-tap link to send it yourself.</p></div>
+          <p class="muted small" style="margin:8px 0 0">${icon('alert')} ${s.demo ? 'Demo hotel: nothing leaves this device.' : bridgeSends() ? 'Shown as Sent only once the Bridge reports it sent.' : 'Turndown sends nothing by itself until a Bridge with sending switched on is connected (Settings, Chat connection).'}</p></div>
         <div class="nt-acts">
-          <button class="btn ghost two-line" type="button" data-act="nt-save">Save ticket<span class="sub">Create the ticket now, no message sent</span></button>
-          <button class="btn two-line" type="button" data-act="nt-send">Approve &amp; send<span class="sub">Create the ticket and send this message now</span></button>
+          <button class="btn ghost two-line" type="button" data-act="nt-save">Save ticket<span class="sub">Create the ticket now, no message</span></button>
+          <button class="btn two-line" type="button" data-act="nt-send">${bridgeSends() ? 'Approve &amp; queue<span class="sub">Create the ticket; the Bridge sends this message</span>' : 'Approve, send by hand<span class="sub">Create the ticket and approve this message; you send it</span>'}</button>
         </div>
       </div>
     </div>`;
@@ -665,33 +731,44 @@ function refreshSheet() {
   const body = sheetBody();
   if (!body || !ui.sheet) return;
   const s = S();
+  // What someone is typing in a drawer survives a redraw (another person's save, the inbox being read).
+  const typed = {};
+  for (const el of body.querySelectorAll('input[id]:not([type=checkbox]):not([type=radio]):not([type=file]), textarea[id]')) typed[el.id] = el.value;
+  const focusId = document.activeElement && body.contains(document.activeElement) ? document.activeElement.id : null;
   if (ui.sheet.kind === 'needs') body.innerHTML = needsDrawer();
   else if (ui.sheet.kind === 'ticket') { const t = ticketById(s, ui.sheet.id); if (t) body.innerHTML = ticketPanel(t); }
-  else if (ui.sheet.kind === 'room') body.innerHTML = roomPanel(ui.sheet.loc);
+  else if (ui.sheet.kind === 'room') body.innerHTML = locExists(ui.sheet.loc) ? roomPanel(ui.sheet.loc) : emptyState('This room is no longer on the list.');
   else if (ui.sheet.kind === 'settings') body.innerHTML = settingsDrawer(ui.sheet.key);
+  for (const [id, v] of Object.entries(typed)) { const el = body.querySelector('#' + CSS.escape(id)); if (el && el.value !== v) el.value = v; }
+  if (focusId) body.querySelector('#' + CSS.escape(focusId))?.focus();
+  hydratePhotos(body);
 }
 function render() {
+  if (!ctx.S) return;
   const { page, sub } = route();
   drawChrome(page);
   const keepScroll = window.scrollY;
   const focusId = document.activeElement?.id;
   const caret = document.activeElement?.selectionStart;
   view.innerHTML = VIEWS[page](sub);
-  document.title = `${TITLES[page]} · Turndown`;
+  document.title = `${TITLES[page]} · ${real() ? S().name : 'Turndown'}`;
   if (focusId && ['q', 'nt-what', 'nt-msg', 'ho-text', 'imp-text'].includes(focusId)) { const el = document.getElementById(focusId); if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch { /* */ } } }
   window.scrollTo(0, keepScroll);
+  hydratePhotos(view);
   refreshSheet();
 }
 ctx.render = render;
 ctx.openSettingsDrawer = (key) => {
   ui.sheet = { kind: 'settings', key };
-  openSheet(settingsDrawer(key), { label: 'Settings', panel: true, wide: true, kind: 'settings' });
+  openSheet(settingsDrawer(key), { label: 'Settings', panel: true, wide: true, kind: 'settings', url: '#settings/' + key });
 };
+// The phone's Back button closed a sheet (js/shell.js): forget it.
+ctx.onSheetBack = () => { ui.sheet = null; };
 
-function shareSheet(title, body, extra = '') {
+function shareSheet(title, body, extra = '', intro = 'Turndown sends nothing by itself. Pick how to send it from your own phone or computer.') {
   const t = encodeURIComponent(body);
   ui.sheet = null;
-  openSheet(`<h2>${esc(title)}</h2><p class="muted">Turndown sends nothing by itself. Pick how to send it from your own phone or computer.</p>
+  openSheet(`<h2>${esc(title)}</h2><p class="muted">${esc(intro)}</p>
     <div class="row"><a class="btn small" href="https://wa.me/?text=${t}" target="_blank" rel="noopener">WhatsApp</a><a class="btn small ghost" href="sms:?body=${t}">SMS</a><a class="btn small ghost" href="mailto:?body=${t}">Email</a><button class="btn small ghost" type="button" data-copy>Copy</button></div>${extra}`, {
     label: title,
     onClick: async (e) => { if (e.target.closest('[data-copy]')) { try { await navigator.clipboard.writeText(body); toast('Copied'); } catch { toast('Copy is not allowed here; select the text instead'); } } },
@@ -707,14 +784,33 @@ document.addEventListener('input', (e) => {
   if (id === 'nt-msg') { ui.nt.msg = e.target.value; ui.nt.edited = true; }
 });
 
+// A manager sets a room's housekeeping status by hand (recorded under their name, like a status from the chat).
+function setRoomStatus(s, number, hk, { by, at }) {
+  const room = s.rooms.find((r) => r.number === number);
+  if (!room) throw new Error(`room ${number} is no longer on the list`);
+  if (!HK_LABEL[hk]) throw new Error('unknown status ' + hk);
+  const before = room.hk;
+  room.hk = hk;
+  if (hk !== 'clean' && hk !== 'inspected') room.dnd = false;
+  room.updatedAt = new Date(at).toISOString();
+  s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: room.updatedAt, actor: by, auto: false, action: 'room_status', ticketId: null, messageId: null, detail: `Room ${number}: ${before} -> ${hk}` });
+}
+
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.id === 'dept') { ui.dept = el.value; ui.sel = null; return render(); }
   if (el.dataset.reassign && el.value) {
-    managerAssign(S(), el.dataset.reassign, el.value, { by: me().id, at: new Date() });
+    const id = el.dataset.reassign; const to = el.value; const by = me().id; const at = new Date();
     ui.reassign = null;
-    toast(`Assigned to ${actorName(el.value)}. Nothing was sent.`);
-    return commit();
+    act(`assign to ${actorName(to)}`, (s) => managerAssign(s, id, to, { by, at }));
+    toast(`Assigned to ${actorName(to)}. Nothing was sent.`);
+    return;
+  }
+  if (el.dataset.roomhk) {
+    const number = el.dataset.roomhk; const hk = el.value; const by = me().id; const at = new Date();
+    act(`room ${number} status`, (s) => setRoomStatus(s, number, hk, { by, at }));
+    toast(`Room ${number}: ${HK_LABEL[hk]}. Nothing was sent.`);
+    return;
   }
   if (el.id === 'ho-date') { ui.hoDate = el.value || null; ui.hoText = null; return render(); }
   if (el.id === 'ho-shift') { ui.shift = el.value; ui.hoText = null; return render(); }
@@ -724,11 +820,18 @@ document.addEventListener('change', (e) => {
     return render();
   }
   if (ui.nt && el.name === 'nt-prio') { ui.nt.prio = el.value; ui.nt.touched.prio = true; return render(); }
-  if (ui.nt && el.id === 'nt-photo') { const f = el.files[0]; ui.nt.photo = f ? f.name.slice(0, 60) : null; return render(); }
+  if (ui.nt && el.id === 'nt-photo') {
+    const f = el.files[0];
+    if (!f) { ui.nt.photo = null; return render(); }
+    readPhoto(f).then((p) => { ui.nt.photo = p; render(); }).catch((err) => { ui.nt.photo = null; toast(err.message); render(); });
+    return;
+  }
   settingsChange(e);
 });
 
-function createFromNew(withMessage) {
+let creating = false;
+async function createFromNew(withMessage) {
+  if (creating) return;
   const s = S();
   const n = ui.nt;
   const what = n.what.trim();
@@ -736,20 +839,35 @@ function createFromNew(withMessage) {
   if (!n.loc) { toast('Choose the room or area'); $('#nt-loc')?.focus(); return; }
   if (withMessage && !n.who) { toast('Choose who to assign: the message goes to them'); $('#nt-who')?.focus(); return; }
   if (withMessage && !n.msg.trim()) { toast('Write the message first'); return; }
-  const now = new Date();
   const [kind, id] = n.loc.split(':');
   const location = { kind, id };
-  const d = draftFromManager(s, `${what} ${locationLabel(location, s.areas)}`, now);
-  const person = s.staff.find((x) => x.id === n.who);
-  d.location = location;
-  d.department = person?.department || d.department || null;
-  d.title = `${what}, ${locationLabel(location, s.areas)}`;
-  d.task = what;
-  const r = confirmDraft(s, d, { by: me().id, at: now, assignee: n.who || null, message: n.msg, priority: n.prio === 'urgent' ? 'urgent' : 'normal', deadline: n.due ? new Date(n.due).toISOString() : null, task: what, withMessage, photo: n.photo });
-  ui.nt = freshNt();
-  ui.nt.result = { id: r.ticket.id, draftId: r.draft?.id || null };
-  commit();
-  window.scrollTo(0, 0);
+  const person = s.staff.find((x) => x.id === n.who) || null;
+  const guess = draftFromManager(s, `${what} ${locationLabel(location, s.areas)}`, new Date());
+  const department = person?.department || guess.department || (me().role === 'supervisor' && me().departments.length === 1 ? me().departments[0] : null);
+  if (!may('manage', department || '')) { toast(`You manage ${me().departments.map((d) => DEPARTMENTS[d]?.label || d).join(', ')} jobs only: choose a person from your team.`); $('#nt-who')?.focus(); return; }
+  const by = me().id;
+  const opts = { message: n.msg, priority: n.prio === 'urgent' ? 'urgent' : 'normal', deadline: fromLocalInput(n.due), task: what, withMessage };
+  let photo = n.photo;
+  creating = true;
+  try {
+    if (photo && real()) {
+      // The picture goes to the hotel's private bucket first: <hotel>/<ticket id>/<random>.jpg
+      const name = `${s.hotelId}/t${(s.seq + 1).toString(36)}/${crypto.randomUUID()}.jpg`;
+      toast('Uploading the photo…');
+      try { await uploadPhoto(name, photoBlob(photo), await hotelDeps()); } catch (err) { toast(`The photo could not be uploaded (${err.message}). Nothing was created: try again, or remove the photo.`); return; }
+      photo = { name: photo.name, path: name };
+    }
+    const queued = real() && withMessage && bridgeSends() && !!person?.phone;
+    const r = act(withMessage ? 'new ticket with message' : 'new ticket', (st) => {
+      const d = draftFromManager(st, `${what} ${locationLabel(location, st.areas)}`, new Date());
+      Object.assign(d, { location, department, title: `${what}, ${locationLabel(location, st.areas)}`, task: what });
+      return confirmDraft(st, d, { ...opts, by, at: new Date(), assignee: n.who || null, photo });
+    });
+    ui.nt = freshNt();
+    ui.nt.result = { id: r.ticket.id, draftId: r.draft?.id || null, queued };
+    render();
+    window.scrollTo(0, 0);
+  } finally { creating = false; }
 }
 
 document.addEventListener('click', async (e) => {
@@ -757,22 +875,23 @@ document.addEventListener('click', async (e) => {
   if (!el) return settingsClick(e);
   const a = el.dataset.act;
   const s = S();
+  if (!s) return;
   const by = me().id;
   const now = new Date();
+  const tid = el.dataset.id;
   try {
     switch (a) {
-      case 'open-ticket': e.preventDefault(); if (ui.sheet?.kind !== 'ticket' || isWide()) closeSheet(); ui.reassign = null; return openTicket(el.dataset.id);
+      case 'open-ticket': e.preventDefault(); if (isWide() && route().page === 'board') closeSheet(); ui.reassign = null; return openTicket(tid);
       case 'tab': ui.tab = el.dataset.tab; ui.sel = null; return render();
-      case 'needs': closeSheet(); return openNeeds(null);
+      case 'needs': return openNeeds(null);
       case 'review': {
-        const id = el.dataset.id;
-        const has = openAttention(s).some((x) => x.ticketId === id) || ticketById(s, id)?.state === 'done';
-        if (has) { closeSheet(); return openNeeds(id); }
-        ui.editing = ui.editing === id ? null : id;
+        const has = openAttention(s).some((x) => x.ticketId === tid) || ticketById(s, tid)?.state === 'done';
+        if (has) return openNeeds(tid);
+        ui.editing = ui.editing === tid ? null : tid;
         toast('Nothing waiting on this ticket. Correct it below if Nudge got something wrong.');
         render(); return;
       }
-      case 'reassign-toggle': ui.reassign = ui.reassign === el.dataset.id ? null : el.dataset.id; render(); return;
+      case 'reassign-toggle': ui.reassign = ui.reassign === tid ? null : tid; render(); return;
       case 'att': {
         const id = el.dataset.att;
         const choice = { action: el.dataset.choice };
@@ -780,30 +899,32 @@ document.addEventListener('click', async (e) => {
         if (choice.action === 'assign') choice.staffId = $(`[data-assignpick="${id}"]`)?.value;
         if (['attach', 'complete'].includes(choice.action)) choice.ticketId = $(`[data-jobpick="${id}"]`)?.value;
         const item = s.attention.find((x) => x.id === id);
-        resolveAttention(s, id, choice, { by, at: now });
-        commit();
+        act(ATT_LABEL[item?.type] ? `${ATT_LABEL[item.type].toLowerCase()}: ${choice.action}` : choice.action, (st) => resolveAttention(st, id, choice, { by, at: now }));
         if (choice.action === 'approve' && item?.draftId) {
-          const m = s.outbox.find((x) => x.id === item.draftId);
-          shareSheet('Approved. Send it yourself', m.body, m.to ? `<p class="small">To ${esc(m.toName)}: <a href="${esc(handSendLinks({ phone: m.to, body: m.body })[0].href)}" target="_blank" rel="noopener">open their WhatsApp chat</a></p>` : '');
+          const m = S().outbox.find((x) => x.id === item.draftId);
+          const bridge = real() && bridgeSends() && m?.to;
+          if (bridge) toast('Approved: the hotel\'s Bridge sends it. It shows as Sent once the Bridge reports it sent.');
+          else if (m) shareSheet('Approved. Send it yourself', m.body, m.to ? `<p class="small">To ${esc(m.toName)}: <a href="${esc(handSendLinks({ phone: m.to, body: m.body })[0].href)}" target="_blank" rel="noopener">open their WhatsApp chat</a></p>` : '');
         } else toast({ signoff: 'Signed off and recorded in the room history', reopen: 'Reopened', keep: 'Kept as completed', confirm: 'Confirmed', decline: 'Declined: nothing changed', assign: 'Assigned. Nothing was sent.', attach: 'Attached', complete: 'Marked completed', create: 'Ticket created', dismiss: 'Done', ack: 'Noted' }[choice.action] || 'Done');
         return;
       }
-      case 'signoff': signOff(s, el.dataset.id, { by, at: now }); toast('Approved, closed and recorded in the room history'); return commit();
-      case 'complete': managerComplete(s, el.dataset.id, { by, at: now }); toast('Completed and signed off by you'); return commit();
-      case 'reopen': reopen(s, el.dataset.id, { by, at: now }); toast('Reopened'); return commit();
-      case 'cancel': cancelTicket(s, el.dataset.id, { by, at: now }); toast('Cancelled'); return commit();
-      case 'edit': ui.editing = ui.editing === el.dataset.id ? null : el.dataset.id; return render();
+      case 'signoff': act('sign off', (st) => signOff(st, tid, { by, at: now })); return toast('Approved, closed and recorded in the room history');
+      case 'complete': act('complete', (st) => managerComplete(st, tid, { by, at: now })); return toast('Completed and signed off by you');
+      case 'reopen': act('reopen', (st) => reopen(st, tid, { by, at: now })); return toast('Reopened');
+      case 'cancel': act('cancel the ticket', (st) => cancelTicket(st, tid, { by, at: now })); return toast('Cancelled');
+      case 'edit': ui.editing = ui.editing === tid ? null : tid; return render();
       case 'save-fix': {
         const root = el.closest('.tp');
         const v = (k) => root.querySelector(`[data-fix="${k}"]`);
         const [kind, id] = v('location').value.split(':');
         const task = v('task').value.trim();
-        correct(s, el.dataset.id, { title: `${task || taskOf(ticketById(s, el.dataset.id))}, ${locationLabel({ kind, id }, s.areas)}`, location: { kind, id }, department: v('department').value || null, priority: v('priority').value, safety: v('safety').checked }, { by, at: now });
-        const t = ticketById(s, el.dataset.id);
-        if (task) t.task = task;
+        const patch = { location: { kind, id }, department: v('department').value || null, priority: v('priority').value, safety: v('safety').checked };
         ui.editing = null;
-        toast('Corrected. The history keeps what it was before.');
-        return commit();
+        act('correct the ticket', (st) => {
+          correct(st, tid, { ...patch, title: `${task || taskOf(ticketById(st, tid))}, ${locationLabel({ kind, id }, st.areas)}` }, { by, at: now });
+          if (task) ticketById(st, tid).task = task;
+        });
+        return toast('Corrected. The history keeps what it was before.');
       }
       case 'room-filter': ui.roomFilter = el.dataset.f; return render();
       case 'room': {
@@ -813,32 +934,36 @@ document.addEventListener('click', async (e) => {
         render();
         return openSheet(roomPanel(el.dataset.loc), { label: 'Room', panel: true, kind: 'room' });
       }
-      case 'set-hk': {
-        const r = s.rooms.find((x) => x.number === el.dataset.room);
-        const before = r.hk;
-        r.hk = el.dataset.hk; r.updatedAt = now.toISOString();
-        s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: now.toISOString(), actor: by, auto: false, action: 'room_status', ticketId: null, messageId: null, detail: `Room ${r.number}: ${before} -> ${r.hk}` });
-        toast(`Room ${r.number} marked ${r.hk === 'dirty' ? 'needs cleaning' : 'ready'}`);
-        return commit();
+      case 'rooms-create': {
+        const n = Number(el.dataset.n);
+        act(`create rooms 1 to ${n}`, (st) => {
+          if (st.rooms.length) throw new Error('the hotel has rooms already');
+          const at = now.toISOString();
+          for (let i = 1; i <= n; i++) st.rooms.push({ number: String(i), floor: null, type: null, hk: 'clean', occupied: null, dnd: false, updatedAt: at });
+          st.audit.push({ id: 'a' + (++st.seq).toString(36), hotelId: st.hotelId, at, actor: by, auto: false, action: 'rooms_added', ticketId: null, messageId: null, detail: `rooms 1 to ${n}` });
+        });
+        return toast(`Rooms 1 to ${n} created. Put them on floors or renumber them in Settings.`);
       }
       case 'ho-edit': ui.hoEdit = !ui.hoEdit; render(); if (ui.hoEdit) $('#ho-text')?.focus(); return;
-      case 'ho-rebuild': ui.hoText = null; ui.hoEdited = false; render(); toast('Rebuilt from the tickets'); return;
-      case 'ho-review': closeSheet(); return openNeeds(el.dataset.id || null);
+      case 'ho-review': return openNeeds(el.dataset.id || null);
       case 'ho-approve': {
         const text = $('#ho-text').value.trim();
-        const d = approve(createDraft({ propertyId: s.hotelId, audience: 'staff', channel: 'whatsapp', kind: 'handover', toName: 'Next shift', body: text, by, at: now }), { by, role: 'manager', at: now });
-        s.outbox.push(d);
-        s.handovers = [{ id: d.id, shiftName: ui.handover.structured.shiftName, at: now.toISOString(), by, text }, ...(s.handovers || [])];
-        s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: now.toISOString(), actor: by, auto: false, action: 'handover_approved', ticketId: null, messageId: null, detail: ui.handover.structured.shiftName });
+        const shiftName = ui.handover.structured.shiftName;
+        const { shiftKey, day } = ui.hoShift;
+        act('approve the handover', (st) => {
+          const d = approve(createDraft({ propertyId: st.hotelId, audience: 'staff', channel: 'whatsapp', kind: 'handover', toName: 'Next shift', body: text, by, at: now }), { by, role: 'manager', at: now });
+          st.outbox.push(d);
+          st.handovers = [{ id: d.id, shiftName, shiftKey, day, at: now.toISOString(), by, text }, ...(st.handovers || [])];
+          st.audit.push({ id: 'a' + (++st.seq).toString(36), hotelId: st.hotelId, at: now.toISOString(), actor: by, auto: false, action: 'handover_approved', ticketId: null, messageId: null, detail: shiftName });
+        });
         ui.hoEdit = false;
-        commit();
         shareSheet('Handover approved. Share it', text);
         return;
       }
       case 'nt-save': return createFromNew(false);
       case 'nt-send': return createFromNew(true);
       case 'nt-another': ui.nt = freshNt(); return render();
-      case 'nt-open': ui.sel = el.dataset.id; ui.tab = 'open'; ui.dept = 'all'; ui.q = ''; location.hash = '#board'; setTimeout(() => openTicket(el.dataset.id), 0); return;
+      case 'nt-open': ui.sel = tid; ui.tab = 'open'; ui.dept = 'all'; ui.q = ''; location.hash = '#board'; setTimeout(() => openTicket(tid), 0); return;
       case 'imp-src': ui.imp = { source: el.dataset.src, text: '', items: null, result: null }; return render();
       case 'imp-sample': ui.imp.text = IMP[ui.imp.source].sample(); ui.imp.items = null; ui.imp.result = null; return render();
       case 'imp-read': {
@@ -851,14 +976,18 @@ document.addEventListener('click', async (e) => {
       case 'imp-add': {
         const stamp = Date.now().toString(36);
         const chat = 'Imported ' + IMP[ui.imp.source].label.toLowerCase();
-        ui.imp.result = ui.imp.items.map((it, i) => {
-          const text = it.done && !/done|fixed|clean/i.test(it.text) ? it.text + ' done' : it.text;
-          const r = ingest(s, { id: `imp-${stamp}-${i}`, hotelId: s.hotelId, chat, fromName: it.sender, at: it.at, text, source: 'import' });
-          return { text, outcome: r.outcome };
-        });
+        const items = ui.imp.items;
         ui.imp.items = null;
-        monitor(s, now);
-        return commit();
+        ui.imp.result = act(`import ${items.length} lines`, (st) => {
+          const out = items.map((it, i) => {
+            const text = it.done && !/done|fixed|clean/i.test(it.text) ? it.text + ' done' : it.text;
+            const r = ingest(st, { id: `imp-${stamp}-${i}`, hotelId: st.hotelId, chat, fromName: it.sender, at: it.at, text, source: 'import' });
+            return { text, outcome: r.outcome };
+          });
+          monitor(st, now);
+          return out;
+        });
+        return render();
       }
       case 'set-open': closeSheet(); if (route().page !== 'settings') location.hash = '#settings/' + el.dataset.k; else ctx.openSettingsDrawer(el.dataset.k); return;
       default: return settingsClick(e);
@@ -870,32 +999,31 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('tr[data-act]')) e.target.click();
 });
-// Closing a drawer: forget it, and leave a settings deep link so a reload does not reopen it.
-document.addEventListener('click', (e) => {
-  if (e.target.classList?.contains('sheet-bg') || e.target.closest?.('[data-close]')) {
-    ui.sheet = null;
-    if (/^#settings\//.test(location.hash)) history.replaceState(null, '', '#settings');
-  }
-}, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { ui.sheet = null; if (/^#settings\//.test(location.hash)) history.replaceState(null, '', '#settings'); } });
+// Closing a drawer: forget it. (A settings drawer's own address, #settings/<card>, goes with its history entry.)
+document.addEventListener('click', (e) => { if (e.target.classList?.contains('sheet-bg') || e.target.closest?.('[data-close]')) ui.sheet = null; }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ui.sheet = null; });
 
+let lastPage = null;
 function onRoute() {
-  closeSheet();
+  if (!ctx.S) return;
+  closeSheet({ keepEntry: true });
   ui.sheet = null;
   ui.reassign = null;
   const r = route();
   if (r.page === 'new' && r.q.get('loc')) ui.nt = freshNt(r.q.get('loc'));
-  if (r.page === 'new' && ui.nt?.result && !r.q.get('loc')) { /* keep the result card */ }
   render();
-  window.scrollTo(0, 0);
-  if (r.needs) openNeeds(null);
-  if (r.page === 'settings' && r.sub && SETTINGS_KEYS.includes(r.sub)) ctx.openSettingsDrawer(r.sub);
+  if (r.page !== lastPage) window.scrollTo(0, 0); // a drawer closing back to its page keeps the place
+  lastPage = r.page;
+  if (r.needs) { history.replaceState(null, '', '#board'); openNeeds(null); }
+  // A deep link to a drawer: the page underneath, then the drawer with its own entry, so Back or Close leaves #settings.
+  if (r.page === 'settings' && r.sub && SETTINGS_KEYS.includes(r.sub)) { history.replaceState(null, '', '#settings'); ctx.openSettingsDrawer(r.sub); }
 }
+function resetUi() { Object.assign(ui, { sel: null, room: null, nt: null, hoText: null, hoEdited: false, q: '', dept: 'all', tab: 'open', editing: null }); }
 
 // ---------------------------------------------------------------- boot
 $('#logo').insertAdjacentHTML('afterbegin', logoMark);
 $('#newbtn').innerHTML = `${icon('plus')}<span class="full">New ticket</span><span class="short">New</span>`;
-$('#reset').addEventListener('click', () => { ctx.S = store.reset(); ui.sel = null; ui.room = null; ui.nt = null; ui.hoText = null; ui.hoEdited = false; closeSheet(); toast('The demo hotel is back to the start'); });
+$('#reset').addEventListener('click', () => { if (!data.isDemo()) return; ctx.S = data.reset(); resetUi(); closeSheet(); toast('The demo hotel is back to the start'); });
 window.addEventListener('hashchange', onRoute);
 // Crossing the desktop width: wide screens show the Board and Rooms panels beside the list; phones show them as a
 // sheet that slides up when a job or room is tapped. Close a panel sheet when the screen becomes wide.
@@ -903,12 +1031,21 @@ matchMedia('(min-width: 1024px)').addEventListener('change', (e) => {
   if (e.matches && (ui.sheet?.kind === 'ticket' || ui.sheet?.kind === 'room') && ['board', 'rooms'].includes(route().page)) { closeSheet(); ui.sheet = null; }
   render();
 });
-store.subscribe((s) => { ctx.S = s; render(); });
-ctx.S = store.load();
-monitor(ctx.S, new Date());
-store.save({ quiet: true });
-// Scheduled code, as the server would run it: deadlines, unassigned jobs, chat connection health.
-setInterval(() => { if (monitor(ctx.S, new Date()).length) store.save({ quiet: true }); }, 60000);
+data.subscribe((s) => { ctx.S = s; render(); });
+
+// The demo: the invented Riverside Hotel, on the demo clock, in this browser. Its scheduled checks run here.
+let demoChecks = null;
+function startDemo() {
+  data.useDemo();
+  ctx.hotel = null; ctx.bridges = null; ctx.queued = null;
+  setZone(null);
+  ctx.S = data.load();
+  monitor(ctx.S, new Date());
+  data.save({ quiet: true });
+  if (!demoChecks) demoChecks = setInterval(() => { if (data.isDemo() && monitor(ctx.S, new Date()).length) data.save({ quiet: true }); }, 60000);
+  applyHotel();
+  onRoute();
+}
 // Something shared from the phone's Share sheet (share.html) lands in Import, ready to read.
 try {
   const raw = sessionStorage.getItem('turndown-share');
@@ -920,72 +1057,121 @@ try {
   }
 } catch { /* private mode */ }
 
-// ---------------------------------------------------------------- the signed-in manager's own hotel
-// Signed out: the demo, exactly as before. Signed in: ask Supabase for this person's hotel (my_hotel()). None yet:
-// the first-run card creates it (create_hotel()). Until the staff chat is connected the jobs shown are still the demo
-// sample, and the page says so; only the hotel's name and details are the real record.
+// ---------------------------------------------------------------- the signed-in person's own hotel
+// Signed out: the demo. Signed in: invitations for this Google email become memberships (accept_invites), then
+// my_hotel(); none yet: the first-run card creates it (create_hotel). With a hotel, its own record (load_hotel).
 ctx.hotel = null;
-const FOOT_DEMO = $('.app-foot .bar > span')?.innerHTML || '';
 const auth = authStorage(); // localStorage first, the preview-14 sessionStorage copy moved over (js/session.js)
-const hotelDeps = () => ({ fetch: (...a) => window.fetch(...a), storage: auth });
+let depsOnce = null;
+async function hotelDeps() {
+  if (!depsOnce) depsOnce = { fetch: (...a) => window.fetch(...a), storage: auth, config: await loadConfig() };
+  return depsOnce;
+}
+ctx.hotelDeps = hotelDeps;
 function applyHotel() {
   const h = ctx.hotel;
   const chip = $('#hotelname');
-  if (chip) { chip.hidden = !h; chip.textContent = h ? h.name : ''; }
-  const foot = $('.app-foot .bar > span');
-  if (foot) foot.innerHTML = h ? `<b>${esc(h.name)}.</b> Your hotel is set up. Until your staff chat is connected, the jobs, rooms and people shown are the demo sample, kept on this device. Nothing is ever sent.` : FOOT_DEMO;
-  document.title = h ? `${h.name} · Turndown` : 'Turndown';
-  let strip = $('#sample-strip');
-  if (h && !strip) {
-    strip = document.createElement('div');
-    strip.className = 'demo-strip'; strip.id = 'sample-strip'; strip.setAttribute('role', 'note');
-    strip.innerHTML = '<div class="bar"><span><b>Sample jobs.</b> Until your staff chat is connected, the board shows the demo sample. Nothing is sent.</span></div>';
-    $('.appbar').after(strip);
-  } else if (!h && strip) strip.remove();
+  if (chip) { chip.hidden = !h; chip.textContent = h ? (ctx.S?.name || h.name) : ''; }
+  document.title = h ? `${ctx.S?.name || h.name} · Turndown` : 'Turndown';
+  syncNote(false);
+}
+// A line under the header while a change is waiting for the connection.
+function syncNote(on, text = '') {
+  let n = $('#sync-note');
+  if (on && !n) { n = document.createElement('div'); n.id = 'sync-note'; n.className = 'demo-strip'; n.setAttribute('role', 'status'); $('.appbar').after(n); }
+  if (n && on) n.innerHTML = `<div class="bar"><span>${esc(text)}</span> <button type="button" class="linkbtn" id="sync-retry">Try again now</button></div>`;
+  if (n && !on) n.remove();
+}
+document.addEventListener('click', (e) => { if (e.target.id === 'sync-retry') data.hotel()?.tick(); });
+function notify(kind, text) {
+  if (kind === 'signin') return askToSignIn({ kind: 'signin', message: text });
+  if (kind === 'offline') return syncNote(true, text);
+  if (kind === 'back') { syncNote(false); return toast(text); }
+  if (kind === 'redo' || kind === 'refused') { syncNote(false); closeSheet(); return toast(text, 9000); }
+  return toast(text);
 }
 function signOutToDemo(toSignin) {
   clearSession(auth);
-  ctx.hotel = null;
   unmountNotice();
   if (toSignin) { location.href = 'signin.html'; return; }
-  applyHotel();
+  resetUi();
+  startDemo();
   toast('Signed out');
-  onRoute();
 }
-function showDemoForSignedIn() { unmountNotice(); ctx.hotel = null; applyHotel(); onRoute(); }
+function askToSignIn(e) {
+  mountNotice({ title: 'Please sign in again', text: errorWords(e), logo: logoMark, actions: [
+    { label: 'Sign in again', run: () => signOutToDemo(true) },
+    { label: 'Look at the demo hotel', run: () => signOutToDemo(false) }] });
+}
+function showDemoForSignedIn() { unmountNotice(); resetUi(); startDemo(); }
 ctx.signOut = () => signOutToDemo(false);
+ctx.openSignedIn = () => openSignedIn();
 ctx.startFirstRun = () => {
   closeSheet();
   unmountNotice();
   mountFirstRun({
     user: signedInUser(),
     logo: logoMark,
-    create: (input) => createHotel(input, hotelDeps()),
-    onDone: (h) => { ctx.hotel = h; applyHotel(); location.hash = '#board'; onRoute(); toast(`${h.name} is set up. You are its manager.`); },
+    create: async (input) => createHotel(input, await hotelDeps()),
+    onDone: (h) => { location.hash = '#board'; openHotel(h).then(() => toast(`${h.name} is set up. You are its owner.`)); },
     onDemo: showDemoForSignedIn,
     onSignOut: signOutToDemo,
   });
 };
+function failed(e, retry) {
+  if (e.kind === 'signin') return askToSignIn(e);
+  mountNotice({ title: 'Your hotel could not be opened', text: e.kind === 'network' ? errorWords(e) : `The server answered: ${e.message}`, logo: logoMark, actions: [
+    { label: 'Try again', run: retry },
+    { label: 'Look at the demo hotel meanwhile', run: showDemoForSignedIn }] });
+}
+async function openHotel(h) {
+  mountNotice({ title: 'Opening your hotel…', text: `Loading ${h.name}.`, logo: logoMark });
+  try {
+    ctx.hotel = h;
+    setZone(h.tz);
+    resetUi();
+    ctx.S = await data.useHotel({ pid: h.id, deps: await hotelDeps(), notify });
+    setZone(ctx.S.tz || h.tz);
+    unmountNotice();
+    applyHotel();
+    onRoute();
+    refreshBridges();
+  } catch (e) { failed(e, () => openHotel(h)); }
+}
 async function openSignedIn() {
   mountNotice({ title: 'Opening your hotel…', text: 'Checking your hotel record.', logo: logoMark });
   try {
-    const h = await myHotel(hotelDeps());
-    if (h) { ctx.hotel = h; unmountNotice(); applyHotel(); onRoute(); return; }
+    const deps = await hotelDeps();
+    try { await rpc('accept_invites', {}, deps); } catch (e) { if (e.kind === 'signin' || e.kind === 'network') throw e; }
+    const h = await myHotel(deps);
+    if (h) return openHotel(h);
     ctx.startFirstRun();
-  } catch (e) {
-    if (e.kind === 'signin') {
-      mountNotice({ title: 'Please sign in again', text: errorWords(e), logo: logoMark, actions: [
-        { label: 'Sign in again', run: () => signOutToDemo(true) },
-        { label: 'Look at the demo hotel', run: () => signOutToDemo(false) }] });
-      return;
-    }
-    mountNotice({ title: 'Your hotel could not be opened', text: e.kind === 'network' ? errorWords(e) : `The server answered: ${e.message}`, logo: logoMark, actions: [
-      { label: 'Try again', run: openSignedIn },
-      { label: 'Look at the demo hotel meanwhile', run: showDemoForSignedIn }] });
-  }
+  } catch (e) { failed(e, openSignedIn); }
 }
 
+// The hotel's Bridges (heartbeat, sending switch) and which approved messages wait in the Bridge's queue. Only
+// owners and managers can read them; refreshed every minute while the page is visible.
+async function refreshBridges() {
+  if (!real() || !managesHotel()) { ctx.bridges = null; ctx.queued = null; return; }
+  const pid = S().hotelId;
+  try {
+    const deps = await hotelDeps();
+    const list = await rpc('network_bridges', {}, deps);
+    ctx.bridges = (list || []).filter((b) => b.property_id === pid && b.name !== 'report-link');
+    try {
+      const out = await select(`bridge_outbox?select=message_id,state&property_id=eq.${pid}`, deps);
+      const waiting = new Set((out || []).filter((o) => o.state === 'queued' || o.state === 'leased').map((o) => o.message_id));
+      const msgs = waiting.size ? await select(`messages?select=id,local_id&property_id=eq.${pid}&state=eq.approved`, deps) : [];
+      ctx.queued = new Set((msgs || []).filter((m) => waiting.has(m.id)).map((m) => m.local_id));
+    } catch { ctx.queued = null; }
+    ctx.bridgesError = null;
+  } catch (e) { ctx.bridgesError = e.message; }
+  render();
+}
+ctx.refreshBridges = refreshBridges;
+setInterval(() => { if (document.visibilityState === 'visible' && real()) refreshBridges(); }, 60000);
+
 if (readSession(auth)) await openSignedIn();
-else onRoute();
+else startDemo();
 const open = new URLSearchParams(location.search).get('ticket');
-if (open && !document.getElementById('firstrun')) openTicket(open);
+if (open && ctx.S && !document.getElementById('firstrun')) openTicket(open);

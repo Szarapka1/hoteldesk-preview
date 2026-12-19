@@ -4,10 +4,10 @@
 // for fiction). Nothing here is a real hotel, guest or worker.
 // The day is built by running the conversation through the real engine (ingest), plus the manager's own actions
 // through the same functions the app uses (confirmDraft, managerComplete), so what the demo shows is what the code does.
-import { createHotel, ingest, signOff, managerComplete, NUDGE } from './conversation.js?v=15';
-import { draftFromManager, confirmDraft } from './create.js?v=15';
-import { monitor } from './monitor.js?v=15';
-import { defaultPolicy } from './policy.js?v=15';
+import { createHotel, ingest, signOff, managerComplete, NUDGE } from './conversation.js?v=17';
+import { draftFromManager, confirmDraft } from './create.js?v=17';
+import { monitor } from './monitor.js?v=17';
+import { defaultPolicy } from './policy.js?v=17';
 
 export const DEMO_HOTEL_ID = 'demo-riverside';
 export const DEMO_HOTEL_NAME = 'Riverside Hotel';
@@ -57,7 +57,7 @@ function shiftsFor(now) {
 
 export function demoStaff(now = new Date()) {
   const sh = shiftsFor(now);
-  return DEMO_STAFF.map(([id, name, department, lang, k, color], i) => ({ id, name, department, lang, color, shift: sh[k], phone: '+1604555' + String(101 + i).padStart(4, '0'), active: true, lead: id === 'hk1' || id === 'mt1' }));
+  return DEMO_STAFF.map(([id, name, department, lang, k, color], i) => ({ id, name, department, lang, color, shift: sh[k], phone: '+1604555' + String(101 + i).padStart(4, '0'), invented: true, active: true, lead: id === 'hk1' || id === 'mt1' }));
 }
 
 export const DEMO_USERS = [
@@ -95,7 +95,6 @@ export function makeDemoHotel(now = new Date()) {
     ],
   });
   s.demo = true;
-  s.chatEmail = 'updates@riverside.turndown.demo';
   const ago = (m) => new Date(now.getTime() - m * 60000);
   // A clock time today (or `day` days earlier), placed relative to now as if now were 14:28:50.
   const NOW_S = 14 * 3600 + 28 * 60 + 50;

@@ -2,7 +2,8 @@
 // chase/escalation rules and front-desk notice drafts. Pure functions:
 // every change returns a NEW ticket object; nothing is mutated.
 
-import { CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=15';
+import { CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=17';
+import { wall } from './tz.js?v=17';
 
 export const STATES = ['open', 'assigned', 'accepted', 'in_progress', 'done', 'verified', 'cancelled'];
 export const ACTIVE_STATES = new Set(['open', 'assigned', 'accepted', 'in_progress']);
@@ -133,10 +134,11 @@ function toMinutes(hhmm) {
 }
 
 // shift: { start: '07:00', end: '15:00' } in the hotel's local time; overnight shifts allowed.
-export function onShift(shift, at = new Date()) {
-  if (!shift) return false;
-  const d = new Date(at);
-  const now = d.getHours() * 60 + d.getMinutes();
+// On shift at `at` by the hotel's wall clock (tz: its time zone; none = the runtime's local time).
+export function onShift(shift, at = new Date(), tz = null) {
+  if (!shift || !shift.start || !shift.end) return false;
+  const w = wall(at, tz);
+  const now = w.h * 60 + w.mi;
   const s = toMinutes(shift.start);
   const e = toMinutes(shift.end);
   return s <= e ? now >= s && now < e : now >= s || now < e;

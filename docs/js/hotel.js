@@ -1,13 +1,11 @@
-// hotel.js: the signed-in manager's own hotel record in Supabase (project ogenesavpelhekalfoqi).
+// hotel.js: the signed-in person's own hotel in Supabase. The project's address and its public (publishable) key come
+// from the site's config.json (supabaseUrl, supabaseKey); the person's own access token comes from the session store
+// (js/session.js: localStorage, so it survives a fresh tab) and is refreshed here when it expires.
 // After Google sign-in (js/signin.js) the app asks my_hotel(). If there is none, the first-run card asks for the
-// hotel's name, time zone and number of rooms and calls create_hotel(). The first caller becomes its manager.
-// Only the public publishable key is here; the user's own access token comes from the session store (js/session.js:
-// localStorage, so it survives a fresh tab).
-// Signed-out visitors never reach this file's network calls: they get the demo hotel.
-
-export const SB = 'https://ogenesavpelhekalfoqi.supabase.co';
-export const KEY = 'sb_publishable_DLYwF9zHvIcQt-LljZVG0Q_s9gamqgM';
-import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=15';
+// hotel's name, time zone and number of rooms and calls create_hotel(); the first caller becomes its owner.
+// Signed-out visitors never reach this file's network calls: they get the demo hotel (except the report link page,
+// which calls the hotel's anonymous report door with the link's own token).
+import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=17';
 
 export class HotelError extends Error {
   constructor(message, { kind = 'server', status = 0, code = '' } = {}) {
@@ -17,6 +15,24 @@ export class HotelError extends Error {
     this.code = code;
   }
 }
+
+// ---------------------------------------------------------------- the site's settings
+let configOnce = null;
+export function loadConfig(fetchFn = (...a) => globalThis.fetch(...a)) {
+  if (!configOnce) {
+    configOnce = (async () => {
+      let j = null;
+      try { j = await (await fetchFn('config.json', { cache: 'no-store' })).json(); } catch { /* below */ }
+      if (!j?.supabaseUrl || !j?.supabaseKey) { configOnce = null; throw new HotelError('This page could not read its settings (config.json). Check the connection and try again.', { kind: 'network' }); }
+      return { url: String(j.supabaseUrl).replace(/\/+$/, ''), key: String(j.supabaseKey), googleClientId: j.googleClientId || null };
+    })();
+  }
+  return configOnce;
+}
+const cfg = (deps) => {
+  if (!deps?.config?.url || !deps.config.key) throw new HotelError('This page could not read its settings (config.json).', { kind: 'network' });
+  return deps.config;
+};
 
 // ---------------------------------------------------------------- session
 export function readSession(storage) {
@@ -41,17 +57,19 @@ async function readJson(r) {
   try { return JSON.parse(text); } catch { return text; }
 }
 const errText = (j) => (j && typeof j === 'object' ? j.message || j.msg || j.error_description || j.error || j.hint : typeof j === 'string' ? j : '') || '';
+const NETWORK = 'Could not reach Turndown. Check the connection and try again.';
 
-export async function refreshSession({ fetch, storage, session }) {
+export async function refreshSession({ fetch, storage, session, config }) {
   if (!session?.refresh_token) throw new HotelError('Your sign-in has expired. Please sign in again.', { kind: 'signin' });
+  const { url, key } = cfg({ config });
   let r;
   try {
-    r = await fetch(`${SB}/auth/v1/token?grant_type=refresh_token`, {
+    r = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
       method: 'POST',
-      headers: { apikey: KEY, 'Content-Type': 'application/json' },
+      headers: { apikey: key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: session.refresh_token }),
     });
-  } catch { throw new HotelError('Could not reach Turndown. Check the connection and try again.', { kind: 'network' }); }
+  } catch { throw new HotelError(NETWORK, { kind: 'network' }); }
   const j = await readJson(r);
   if (!r.ok || !j?.access_token) throw new HotelError('Your sign-in has expired. Please sign in again.', { kind: 'signin', status: r.status });
   const next = { access_token: j.access_token, refresh_token: j.refresh_token || session.refresh_token, expires_at: j.expires_at, user_id: j.user?.id || session.user_id };
@@ -60,27 +78,49 @@ export async function refreshSession({ fetch, storage, session }) {
   return next;
 }
 
-// One RPC call with the user's token. Refreshes an expired token first, and once more if the server says 401.
-export async function rpc(name, body, { fetch, storage, now = realNow() }) {
-  let session = readSession(storage);
-  if (!session) throw new HotelError('You are not signed in.', { kind: 'signin' });
-  if (isExpired(session, now)) session = await refreshSession({ fetch, storage, session });
+// One request to the project with the person's token (refreshed first when expired, and once more if the server
+// says 401). anon: the publishable key only (the report link page). raw: a Blob or bytes sent as they are.
+export async function request(path, { method = 'GET', body, raw = null, type = 'application/json', anon = false } = {}, deps) {
+  const { fetch, storage, now = realNow() } = deps;
+  const { url, key } = cfg(deps);
+  let session = null;
+  if (!anon) {
+    session = readSession(storage);
+    if (!session) throw new HotelError('You are not signed in.', { kind: 'signin' });
+    if (isExpired(session, now)) session = await refreshSession({ fetch, storage, session, config: deps.config });
+  }
   for (let attempt = 0; ; attempt++) {
     let r;
     try {
-      r = await fetch(`${SB}/rest/v1/rpc/${name}`, {
-        method: 'POST',
-        headers: { apikey: KEY, Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(body || {}),
-      });
-    } catch { throw new HotelError('Could not reach Turndown. Check the connection and try again.', { kind: 'network' }); }
+      const headers = { apikey: key, Accept: 'application/json', 'Content-Type': raw ? type : 'application/json' };
+      if (session) headers.Authorization = `Bearer ${session.access_token}`;
+      r = await fetch(url + path, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
+    } catch { throw new HotelError(NETWORK, { kind: 'network' }); }
     const j = await readJson(r);
     if (r.ok) return j;
-    if (r.status === 401 && attempt === 0) { session = await refreshSession({ fetch, storage, session }); continue; }
+    if (r.status === 401 && attempt === 0 && session) { session = await refreshSession({ fetch, storage, session, config: deps.config }); continue; }
     const code = (j && typeof j === 'object' && j.code) || '';
-    if (r.status === 401 || (r.status === 403 && /jwt/i.test(errText(j)))) throw new HotelError('Your sign-in has expired. Please sign in again.', { kind: 'signin', status: r.status, code });
+    if (session && (r.status === 401 || (r.status === 403 && /jwt/i.test(errText(j))))) throw new HotelError('Your sign-in has expired. Please sign in again.', { kind: 'signin', status: r.status, code });
     throw new HotelError(errText(j) || `The server said ${r.status}.`, { kind: 'server', status: r.status, code });
   }
+}
+
+export const rpc = (name, body, deps) => request(`/rest/v1/rpc/${name}`, { method: 'POST', body: body || {} }, deps);
+export const anonRpc = (name, body, deps) => request(`/rest/v1/rpc/${name}`, { method: 'POST', body: body || {}, anon: true }, deps);
+// A read through the project's REST API (row-level security decides what comes back): path like 'member_invites?select=email'.
+export const select = (path, deps) => request(`/rest/v1/${path}`, {}, deps);
+
+// Photos: the private bucket ticket-photos, object names starting with the hotel's id.
+export const PHOTO_BUCKET = 'ticket-photos';
+const objectPath = (name) => String(name).split('/').map(encodeURIComponent).join('/');
+export function uploadPhoto(name, blob, deps, { anon = false } = {}) {
+  return request(`/storage/v1/object/${PHOTO_BUCKET}/${objectPath(name)}`, { method: 'POST', raw: blob, type: 'image/jpeg', anon }, deps);
+}
+export async function signedPhotoUrl(name, deps, expiresIn = 3600) {
+  const j = await request(`/storage/v1/object/sign/${PHOTO_BUCKET}/${objectPath(name)}`, { method: 'POST', body: { expiresIn } }, deps);
+  const u = j?.signedURL || j?.signedUrl;
+  if (!u) throw new HotelError('The photo could not be opened.', { kind: 'server' });
+  return /^https?:/.test(u) ? u : `${cfg(deps).url}/storage/v1${u.startsWith('/') ? '' : '/'}${u}`;
 }
 
 // ---------------------------------------------------------------- the hotel record
@@ -97,6 +137,8 @@ export function normalizeHotel(x) {
     tz: x.timezone || x.tz || x.time_zone || null,
     rooms: Number.isFinite(rooms) && rooms > 0 ? rooms : null,
     role: x.role || x.my_role || null,
+    memberId: x.member_id || null,
+    departments: Array.isArray(x.departments) ? x.departments : [],
   };
 }
 
@@ -104,23 +146,16 @@ export async function myHotel(deps) {
   return normalizeHotel(await rpc('my_hotel', {}, deps));
 }
 
-// create_hotel(name, tz, rooms). The parameter names are taken from the function's name in the handoff notes;
-// if the live function names them p_name/p_tz/p_rooms instead, PostgREST says PGRST202 and we try that once.
+// create_hotel(p_name, p_tz, p_rooms) as applied on 19 Dec (supabase/turndown-data.sql). Then read it back, so the
+// app shows what the database holds.
 export async function createHotel(input, deps) {
   const v = validateHotelInput(input);
   if (!v.ok) throw new HotelError(Object.values(v.errors)[0], { kind: 'input' });
   const { name, tz, rooms } = v.value;
-  let out;
-  try {
-    out = await rpc('create_hotel', { name, tz, rooms }, deps);
-  } catch (e) {
-    if (e.code !== 'PGRST202') throw e;
-    out = await rpc('create_hotel', { p_name: name, p_tz: tz, p_rooms: rooms }, deps);
-  }
-  // Read it back, so the app shows what the database holds. If the read-back is empty, use what was sent.
+  const out = await rpc('create_hotel', { p_name: name, p_tz: tz, p_rooms: rooms }, deps);
   let h = null;
   try { h = await myHotel(deps); } catch { /* fall back below */ }
-  return h || normalizeHotel(out) || { id: typeof out === 'string' ? out : null, name, tz, rooms, role: 'manager' };
+  return h || { id: typeof out === 'string' ? out : null, name, tz, rooms, role: 'owner', memberId: null, departments: [] };
 }
 
 // ---------------------------------------------------------------- the first-run form
@@ -202,7 +237,7 @@ export function firstRunHtml({ user = null, zones, tz, logo = '' }) {
       <div class="note warn" id="fr-error" role="alert" hidden></div>
       <button class="btn big block" type="submit" id="fr-go">Create my hotel</button>
     </form>
-    <p class="muted small fr-foot">${who} You become this hotel's manager. <button type="button" class="linkbtn" data-fr="demo">Look at the demo hotel instead</button> · <button type="button" class="linkbtn" data-fr="signout">Sign out</button></p>
+    <p class="muted small fr-foot">${who} You become this hotel's owner. <button type="button" class="linkbtn" data-fr="demo">Look at the demo hotel instead</button> · <button type="button" class="linkbtn" data-fr="signout">Sign out</button></p>
   </div>`;
 }
 

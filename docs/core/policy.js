@@ -1,10 +1,11 @@
 // policy.js: what Turndown may do by itself for one hotel, and what always waits for a person.
 // The table mirrors the product promise. Approval-required rows are LOCKED: no setting turns them automatic.
-import { normalise } from './parse.js?v=15';
+import { normalise } from './parse.js?v=17';
 
+// Only rows the engine really reads (core/conversation.js, core/monitor.js, signoffRoute below). Reading six languages
+// and preparing the handover are not switches: they always happen.
 export const AUTOMATION = [
   { key: 'routine_tickets', label: 'Create routine tickets from the group chat', mode: 'automatic' },
-  { key: 'multilingual', label: 'Read messages in any of the six supported languages', mode: 'automatic' },
   { key: 'photo_matching', label: 'Attach photos to a ticket when the match is clear', mode: 'automatic' },
   { key: 'progress', label: 'Record accepted, started and progress updates', mode: 'automatic' },
   { key: 'reassign_within_role', label: 'Hand a job to a volunteer in the same department', mode: 'automatic' },
@@ -14,7 +15,6 @@ export const AUTOMATION = [
   { key: 'recurring', label: 'Warn about faults that keep coming back', mode: 'automatic' },
   { key: 'overdue', label: 'Watch deadlines and unassigned jobs', mode: 'automatic' },
   { key: 'followup_drafts', label: 'Draft follow-ups for late jobs', mode: 'automatic' },
-  { key: 'handovers', label: 'Prepare the shift handover', mode: 'automatic' },
   { key: 'external_messages', label: 'Any message that leaves Turndown (staff, guests, contractors)', mode: 'approval', locked: true },
   { key: 'resolve_conflicts', label: 'Decide between conflicting updates', mode: 'approval', locked: true },
   { key: 'safety_signoff', label: 'Sign off safety-critical repairs', mode: 'approval', locked: true },

@@ -1,3 +1,5 @@
 {
-  "googleClientId": "520102060275-taq9htij3jf92n3k9dgth9hochtpra40.apps.googleusercontent.com"
+  "googleClientId": "520102060275-taq9htij3jf92n3k9dgth9hochtpra40.apps.googleusercontent.com",
+  "supabaseUrl": "https://ogenesavpelhekalfoqi.supabase.co",
+  "supabaseKey": "sb_publishable_DLYwF9zHvIcQt-LljZVG0Q_s9gamqgM"
 }

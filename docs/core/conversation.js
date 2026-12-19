@@ -16,13 +16,13 @@
 //  - one hotel never sees another's data (a message for another hotel is refused)
 //
 // The functions change the state object they are given (plain JSON, so it can be stored anywhere). No I/O.
-import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=15';
-import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=15';
-import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=15';
-import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=15';
-import { repeatFaults } from './faults.js?v=15';
-import { parseDeadline } from './deadline.js?v=15';
-import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=15';
+import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=17';
+import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=17';
+import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=17';
+import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=17';
+import { repeatFaults } from './faults.js?v=17';
+import { parseDeadline } from './deadline.js?v=17';
+import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=17';
 
 export const NUDGE = 'nudge'; // the actor id for automatic changes
 export const CONTEXT_LIMIT = 30; // message ids remembered per chat
@@ -212,7 +212,7 @@ function resolveTarget(s, msg, { loc, parsed, intent, at, sender }) {
 export function pickInDepartment(s, department, at, { exclude = [] } = {}) {
   if (!department) return { staffId: null, reason: 'Turndown could not tell which department this is for' };
   const team = s.staff.filter((x) => x.department === department && x.active !== false && !exclude.includes(x.id));
-  const on = team.filter((x) => onShift(x.shift, at));
+  const on = team.filter((x) => onShift(x.shift, at, s.tz));
   if (!on.length) return { staffId: null, reason: `nobody from ${DEPARTMENTS[department]?.label.toLowerCase() || department} is on shift` };
   const load = (id) => s.tickets.filter((t) => t.assignee === id && isActive(t)).length;
   const p = [...on].sort((a, b) => load(a.id) - load(b.id) || a.name.localeCompare(b.name))[0];
@@ -250,7 +250,7 @@ function newTicket(s, { parsed, loc, msg, sender, at, source }) {
     no: takeTicketNo(s),
     priority: safety ? 'urgent' : parsed.priority,
     safety,
-    deadline: parseDeadline(parsed.text, at)?.toISOString() || null,
+    deadline: parseDeadline(parsed.text, at, { tz: s.tz })?.toISOString() || null,
     reporter: sender?.id || null,
     reporterName: sender?.name || msg.fromName || null,
     source: source || msg.source || 'whatsapp',
@@ -270,7 +270,9 @@ function newTicket(s, { parsed, loc, msg, sender, at, source }) {
 }
 
 function addPhoto(s, t, msg, purpose, at) {
-  const p = { messageId: msg.id, by: msg.from || null, byName: msg.fromName || null, at: iso(at), purpose, name: typeof msg.photo === 'object' ? msg.photo.name || 'photo' : 'photo' };
+  const ph = typeof msg.photo === 'object' && msg.photo ? msg.photo : {};
+  // src: the picture itself (demo, kept in the browser); path: the hotel's Storage object (bucket ticket-photos).
+  const p = { messageId: msg.id, by: msg.from || null, byName: msg.fromName || null, at: iso(at), purpose, name: ph.name || 'photo', ...(ph.src ? { src: ph.src, uploaded: true } : {}), ...(ph.path ? { path: ph.path } : {}) };
   let next = putTicket(s, { ...t, photos: [...t.photos, p] });
   next = addEvent(s, next, { at, type: 'photo', by: NUDGE, auto: true, messageId: msg.id, note: `${purpose === 'completion' ? 'Completion photo' : 'Photo'} from ${msg.fromName || 'staff'} (evidence, not proof)` });
   audit(s, { at, action: 'photo_attached', ticketId: t.id, messageId: msg.id, detail: purpose });

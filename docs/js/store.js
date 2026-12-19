@@ -1,9 +1,9 @@
 // store.js: the DEMO record, kept in this browser only (localStorage). A real hotel's record lives in its own
-// database rows, scoped to that hotel; that path is not wired into this preview.
+// database rows (js/data.js chooses between the two).
 // The demo is rebuilt on every visit until the manager changes something; then it is kept (up to 12 hours) and
-// its clock carries on from the demo moment (js/clock.js).
-import { realNow, startedAt, DEMO_START } from './clock.js?v=15';
-import { makeDemoHotel } from '../core/demo.js?v=15';
+// its clock carries on from the demo moment (js/clock.js, installed here: only the demo runs on the demo clock).
+import { realNow, startedAt, DEMO_START, installDemoClock } from './clock.js?v=17';
+import { makeDemoHotel } from '../core/demo.js?v=17';
 
 const KEY = 'turndown-demo-v4'; // v4: the demo day is today's date (v3 was the design's 2025 date)
 const MAX_AGE_H = 12;
@@ -11,6 +11,7 @@ let S = null;
 const subs = new Set();
 
 export function load() {
+  installDemoClock();
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) S = JSON.parse(raw);
@@ -44,6 +45,7 @@ export function save({ quiet = false } = {}) {
 }
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 export function reset() {
+  installDemoClock();
   S = fresh();
   for (const fn of subs) fn(S);
   return S;
