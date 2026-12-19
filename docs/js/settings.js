@@ -1,6 +1,7 @@
 // settings.js: the Settings page. Everything a manager configures, in one place.
 import { icon } from './icons.js';
 import { ctx, esc, $, ago, dayTime, hhmm, me, signedInUser, actorName, avatar, toast, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js';
+import { roomSummary, roomFloors, floorName } from './rooms.js';
 import * as store from './store.js';
 import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js';
 import { APP_ROLES, grant, revoke } from '../core/access.js';
@@ -14,6 +15,8 @@ ui.wa = ui.wa || { step: 'intro', sure: false };
 ui.actFilter = ui.actFilter || 'all';
 const commit = () => store.save();
 
+// The demo's next bill: the first of next month, from the demo clock.
+function nextBill() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 1).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); }
 const staffDept = (d) => DEPARTMENTS[d]?.label || d;
 const toggle = (attr, on, label, { disabled = false, hint = '' } = {}) => `<label class="switch"><input type="checkbox" role="switch" ${attr} ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span><b>${esc(label)}</b>${hint ? `<br><small class="muted">${hint}</small>` : ''}</span></label>`;
 
@@ -34,9 +37,9 @@ function connState(c) {
 const PAGES = {
   hotel: () => {
     const s = S();
-    const floors = [...new Set(s.rooms.map((r) => r.floor).filter((x) => x != null))].sort((a, b) => b - a);
+    const floors = roomFloors(s);
     return `<div class="card"><label>Hotel name<input type="text" id="set-name" value="${esc(s.name)}"></label><button class="btn small" data-sact="save-name" style="margin-top:10px">Save</button></div>
-      <h2>Rooms</h2><div class="card"><p style="margin:0">${s.rooms.length} rooms. ${floors.map((f) => `Floor ${f}: ${s.rooms.filter((r) => r.floor === f).map((r) => r.number).join(', ')}`).join('. ')}${s.rooms.some((r) => r.floor == null) ? `. Not on the floor view: ${s.rooms.filter((r) => r.floor == null).map((r) => r.number).join(', ')}` : ''}.</p>${s.rooms[0]?.code ? `<p class="small" style="margin:8px 0 0">Room list codes: ${esc(s.rooms[0].code)} to ${esc(s.rooms[s.rooms.length - 1].code)}, in list order (room 12 is ${esc((s.rooms.find((r) => r.number === '12') || s.rooms[0]).code)}). The board and the staff chat use the room number.</p>` : ''}<p class="muted small" style="margin:8px 0 0">In a real hotel you add rooms once when you sign up. Room numbers are how Nudge knows where a job is.</p></div>
+      <h2>Rooms</h2><div class="card"><p style="margin:0"><b>${esc(roomSummary(s))}.</b></p><ul class="plain" style="margin:8px 0 0">${floors.map((f) => `<li><b>${floorName(f)}:</b> ${s.rooms.filter((r) => r.floor === f).map((r) => esc(r.number)).join(', ')}</li>`).join('')}${s.rooms.some((r) => r.floor == null) ? `<li><b>No floor set:</b> ${s.rooms.filter((r) => r.floor == null).map((r) => esc(r.number)).join(', ')}</li>` : ''}</ul><p class="small" style="margin:8px 0 0">The Rooms page draws exactly this list. The board and the staff chat use the room number.</p><p class="muted small" style="margin:8px 0 0">In a real hotel you add rooms once when you sign up. Room numbers are how Nudge knows where a job is.</p></div>
       <h2>Common areas</h2><div class="card"><ul class="plain">${s.areas.map((a) => `<li><b>${esc(a.label)}</b> <small class="muted">recognised as: ${esc(a.words.slice(0, 6).join(', '))}${a.words.length > 6 ? '…' : ''}</small></li>`).join('')}</ul>
         <div class="row" style="margin-top:10px"><label class="grow">New area<input type="text" id="set-area" placeholder="e.g. Car park"></label><button class="btn small" data-sact="add-area">Add</button></div></div>
       <h2>Property system (PMS)</h2><div class="card"><p style="margin:0"><b>Not connected.</b> Cloudbeds and Mews connections are written as skeletons and tested only against fakes. Room status here comes from what the team says in the chat.</p></div>`;
@@ -297,15 +300,13 @@ export function viewSettings() {
   const st = chatStatus(s);
   const c = s.connections[0] || {};
   const p = s.policy;
-  // Room list: the code each room has on the hotel's list (R101 to R124 in the demo), else its number.
-  const codes = s.rooms.map((r) => r.code || r.number);
   const cards = [
-    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel info, contact details and rooms.', [['Hotel', esc(s.name)], ['Rooms', `${s.rooms.length} rooms ${esc(codes[0])} to ${esc(codes[codes.length - 1])}`]]),
+    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel info, contact details and rooms.', [['Hotel', esc(s.name)], ['Rooms', esc(roomSummary(s, { short: true }))]]),
     card('staff', 'users', 'Staff & assignments', 'Add staff, roles, and room or area assignments.', [['Staff', `${s.staff.length} staff`], ['Roles', `${n('management')} manager, ${n('housekeeping')} housekeeping, ${n('maintenance')} maintenance, ${n('front_desk')} front desk`]]),
     card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${st.tone === 'ok' ? 'sage' : st.tone === 'warn' ? 'peach' : 'bad'}" data-conn-status>${esc(st.label)}</span>`], ['Last received', esc(lastReceived(s))]]),
     card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ['Pause', onOff(c.status === 'paused')]]),
     card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} people`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
-    card('billing', 'card', 'Billing & help', 'Plan, usage, invoices and support.', [['Plan', s.demo ? 'Demo plan' : 'Not chosen'], ['Next bill date', s.demo ? '1 Feb 2025 (demo)' : 'None: billing is not built'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : 'Not set up yet']], 'Manage'),
+    card('billing', 'card', 'Billing & help', 'Plan, usage, invoices and support.', [['Plan', s.demo ? 'Demo plan' : 'Not chosen'], ['Next bill date', s.demo ? `${nextBill()} (demo)` : 'None: billing is not built'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : 'Not set up yet']], 'Manage'),
   ];
   const report = new URL('report.html', location.href).href;
   const mail = `mailto:?subject=${encodeURIComponent(`Join the ${s.name} staff chat`)}&body=${encodeURIComponent(`Hello,\n\nPlease join our staff chat for job updates, photos and new issues.\n\nIf WhatsApp is not working, you can report a problem here without logging in:\n${report}\n`)}`;

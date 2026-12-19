@@ -2,10 +2,10 @@
 // database rows, scoped to that hotel; that path is not wired into this preview.
 // The demo is rebuilt on every visit until the manager changes something; then it is kept (up to 12 hours) and
 // its clock carries on from the demo moment (js/clock.js).
-import { realNow, startedAt } from './clock.js';
+import { realNow, startedAt, DEMO_START } from './clock.js';
 import { makeDemoHotel } from '../core/demo.js';
 
-const KEY = 'turndown-demo-v3';
+const KEY = 'turndown-demo-v4'; // v4: the demo day is today's date (v3 was the design's 2025 date)
 const MAX_AGE_H = 12;
 let S = null;
 const subs = new Set();
@@ -15,16 +15,17 @@ export function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) S = JSON.parse(raw);
   } catch { S = null; }
-  if (!S || S.version !== 3 || !S.touched || !S.realBuiltAt || realNow() - S.realBuiltAt > MAX_AGE_H * 3600e3) S = fresh();
-  else startedAt(S.realBuiltAt);
+  if (!S || S.version !== 4 || !S.touched || !S.realBuiltAt || !S.demoStart || realNow() - S.realBuiltAt > MAX_AGE_H * 3600e3) S = fresh();
+  else startedAt(S.realBuiltAt, S.demoStart);
   return S;
 }
 function fresh() {
   const real = realNow();
   startedAt(real);
   const s = makeDemoHotel(new Date());
-  s.version = 3;
+  s.version = 4;
   s.realBuiltAt = real;
+  s.demoStart = DEMO_START;
   s.builtAt = new Date().toISOString();
   s.touched = false;
   s.handovers = [];

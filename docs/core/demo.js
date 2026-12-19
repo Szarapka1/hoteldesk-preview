@@ -1,6 +1,6 @@
-// demo.js: the clearly labelled DEMO hotel, "Riverside Hotel" (24 rooms with list codes R101 to R124: the floor view shows
-// floors 3, 2 and 1 as rooms 31-36, 21-26 and 11-16 as in the design; rooms 5, 7, 8, 9, 18 and 307 are on the list but not in
-// the floor view, because the design's board and handover name them; plus six common areas). Every person, number and message is invented (phone numbers are in the 555-01xx range reserved
+// demo.js: the clearly labelled DEMO hotel, "Riverside Hotel": one room list of 24 rooms, every one drawn on the Rooms
+// page by its floor (ground floor 5, 7, 8, 9; floor 1 11-16 and 18; floor 2 21-26; floor 3 31-36 and 307), plus six
+// common areas. Settings and the Rooms page both count from this list. Every person, number and message is invented (phone numbers are in the 555-01xx range reserved
 // for fiction). Nothing here is a real hotel, guest or worker.
 // The day is built by running the conversation through the real engine (ingest), plus the manager's own actions
 // through the same functions the app uses (confirmDraft, managerComplete), so what the demo shows is what the code does.
@@ -36,15 +36,16 @@ export const DEMO_STAFF = [
 ];
 
 const TYPES = ['Queen', 'King', 'Twin', 'Queen', 'King', 'Twin', 'Accessible', 'Suite'];
-// The floor view (design P5): floor 1 = 11-16, floor 2 = 21-26, floor 3 = 31-36. floor: null = on the list, not drawn.
-export const FLOOR_ROOMS = [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 31, 32, 33, 34, 35, 36];
-export const OFF_FLOOR_ROOMS = [5, 7, 8, 9, 18, 307];
+// The one room list. The floor comes from the room number: 5-9 ground floor (0), 11-18 floor 1, 21-26 floor 2,
+// 31-36 and 307 floor 3. The design's floor view shows 11-16, 21-26 and 31-36; its board and handover also name
+// rooms 9, 18 and 307, and the demo day uses 5, 7 and 8, so those are on the list and drawn on their floors too.
+export const DEMO_ROOM_NUMBERS = [5, 7, 8, 9, 11, 12, 13, 14, 15, 16, 18, 21, 22, 23, 24, 25, 26, 31, 32, 33, 34, 35, 36, 307];
+export const floorOf = (n) => (n < 10 ? 0 : n < 100 ? Math.floor(n / 10) : Math.floor(n / 100));
 export function demoRooms() {
   const cleaning = new Set(['13', '15', '22', '26', '31', '35']);
-  const all = [...FLOOR_ROOMS.map((n) => [n, Math.floor(n / 10)]), ...OFF_FLOOR_ROOMS.map((n) => [n, null])];
-  return all.map(([n, floor], i) => {
+  return DEMO_ROOM_NUMBERS.map((n, i) => {
     const number = String(n);
-    return { number, code: 'R1' + String(i + 1).padStart(2, '0'), floor, type: TYPES[i % 8], hk: cleaning.has(number) ? 'dirty' : n % 5 === 0 ? 'inspected' : 'clean', occupied: n % 3 !== 0, dnd: false, updatedAt: null };
+    return { number, floor: floorOf(n), type: TYPES[i % 8], hk: cleaning.has(number) ? 'dirty' : n % 5 === 0 ? 'inspected' : 'clean', occupied: n % 3 !== 0, dnd: false, updatedAt: null };
   });
 }
 
@@ -75,10 +76,14 @@ const HISTORY = [
   [12, 40, 'hk2', 'room 9 tap dripping', 'mt1', 'room 9 tap washer replaced', 'IMG_2050.jpg'],
 ];
 
-// The design brief's demo moment: Tuesday 21 January 2025, 14:28:50, early in the evening shift (14:00 to 22:00).
+// The demo moment: today's real date at 14:28:50, early in the evening shift (14:00 to 22:00), the time the design
+// shows. (The design's own date, 21 January 2025, is in the past, so the demo uses the real day instead.)
 // The app runs the demo on a clock that starts here (js/clock.js); the day below is written relative to `now`,
 // so it reads the same whatever clock it is given.
-export const DEMO_MOMENT = [2025, 0, 21, 14, 28, 50];
+export function demoMoment(today = new Date()) {
+  return [today.getFullYear(), today.getMonth(), today.getDate(), 14, 28, 50];
+}
+export const DEMO_MOMENT = demoMoment();
 
 export function makeDemoHotel(now = new Date()) {
   const policy = defaultPolicy();

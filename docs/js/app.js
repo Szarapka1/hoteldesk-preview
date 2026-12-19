@@ -9,6 +9,7 @@ import {
   photoThumb, thumb, photoImg, photoKey, emptyState, STATE_LABEL, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS, CATEGORY_LABELS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate,
 } from './shell.js';
+import { roomFloors, floorName, roomSummary } from './rooms.js';
 import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention, relevantMessages,
@@ -57,9 +58,7 @@ function drawChrome(page) {
 
 // ---------------------------------------------------------------- BOARD
 const sinceMidnight = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
-const RECENT_DONE_MIN = 30;
 function waitingTickets() { const s = S(); return s.tickets.filter((t) => t.state !== 'verified' && t.state !== 'cancelled' && isWaiting(s, t)); }
-function waitingCount() { return waitingTickets().length + waitingItems(S()).filter((a) => !a.ticketId).length; }
 
 function nudgeLine(e) {
   const s = S();
@@ -82,28 +81,28 @@ function nudgeLine(e) {
   }
 }
 
-function filteredTickets() {
+// The rows of each Board tab, from the one ticket list. The tab counts are the lengths of these same lists, so a
+// tab always shows as many rows as its number says.
+//   Open: live jobs (not finished). Waiting: jobs that need your yes (finished and waiting for sign-off, or a
+//   suggestion to confirm). Done: jobs finished and signed off today.
+function tabTickets(tab) {
   const s = S();
-  const now = Date.now();
+  if (tab === 'waiting') return waitingTickets();
+  if (tab === 'done') { const start = sinceMidnight(); return s.tickets.filter((t) => t.state === 'verified' && new Date(t.doneAt || t.updatedAt) >= start); }
+  return s.tickets.filter(ACTIVE);
+}
+function filteredTickets(tab = ui.tab) {
+  const s = S();
   const q = ui.q.trim().toLowerCase();
-  let list;
-  if (ui.tab === 'waiting') list = waitingTickets();
-  else if (ui.tab === 'done') list = s.tickets.filter((t) => t.state === 'verified');
-  // Open: the live jobs, the ones waiting for your approval, and for a short while a job Nudge just closed from the chat.
-  else list = s.tickets.filter((t) => ACTIVE(t) || t.state === 'done' || (t.state === 'verified' && closedByNudge(t) && now - new Date(t.doneAt || t.updatedAt) < RECENT_DONE_MIN * 60000));
+  let list = tabTickets(tab);
   if (ui.dept === 'unassigned') list = list.filter((t) => !t.assignee);
   else if (ui.dept !== 'all') list = list.filter((t) => t.department === ui.dept);
   if (q) list = list.filter((t) => [taskOf(t), t.title, where(t), ticketNo(t), actorName(t.assignee), t.text, ...t.messageIds.map((id) => s.messages[id]?.text || '')].join(' ').toLowerCase().includes(q));
   // Newest chat update first; within the same minute, live work above finished work.
   const last = (t) => lastUpdate(s, t).at || t.updatedAt;
   const minute = (t) => Math.floor(new Date(last(t)).getTime() / 60000);
-  const sorted = [...list].sort((a, b) => minute(b) - minute(a) || (ACTIVE(b) - ACTIVE(a)) || last(b).localeCompare(last(a)));
-  // The demo hotel's default view is the design's table: the five most recent chat updates. The other open jobs are
-  // still there: search, the department filter, the Waiting tab and the Rooms page find them.
-  return s.demo && ui.tab === 'open' && !q && ui.dept === 'all' ? sorted.slice(0, DEMO_ROWS) : sorted;
+  return [...list].sort((a, b) => minute(b) - minute(a) || (ACTIVE(b) - ACTIVE(a)) || last(b).localeCompare(last(a)));
 }
-const DEMO_ROWS = 5;
-const closedByNudge = (t) => t.events.some((e) => e.type === 'state' && e.to === 'verified' && (e.by === 'nudge' || e.auto));
 // Updates processed today: chat messages Nudge used to move an existing job on (accepted, started, completed).
 function updatesToday(s) {
   const start = sinceMidnight();
@@ -113,7 +112,7 @@ function updatesToday(s) {
 function jobRow(t) {
   const s = S();
   const lu = lastUpdate(s, t);
-  return `<tr data-act="open-ticket" data-id="${t.id}" tabindex="0" class="${ui.sel === t.id ? 'sel' : ''}">
+  return `<tr data-act="open-ticket" data-id="${t.id}" tabindex="0" class="${ui.sel === t.id && isWide() ? 'sel' : ''}">
     <td class="c-rt"><div class="rt"><b>${esc(where(t))}</b><span>${esc(taskOf(t))}</span></div></td>
     <td class="c-who">${t.assignee ? `<span class="who-cell">${avatar(t.assignee, 26)}${esc(first(actorName(t.assignee)))}</span>` : '<span class="muted">Unassigned</span>'}</td>
     <td class="c-st"><div class="st-cell">${statusPill(s, t)}</div></td>
@@ -123,14 +122,15 @@ function jobRow(t) {
 
 function viewBoard() {
   const s = S();
-  const open = s.tickets.filter(ACTIVE);
-  const waiting = waitingCount();
+  const open = tabTickets('open');
+  const waiting = tabTickets('waiting').length;
   const checking = checkingItems(s);
   const processed = updatesToday(s);
   const autos = s.audit.filter((e) => e.auto && !e.action.startsWith('flagged_') && !e.action.startsWith('resolved_'));
   const latest = autos[autos.length - 1];
   const conn = openAttention(s).filter((a) => a.type === 'connection');
   const list = filteredTickets();
+  const counts = { open: filteredTickets('open').length, waiting: filteredTickets('waiting').length, done: filteredTickets('done').length };
   if (isWide() && (!ui.sel || !ticketById(s, ui.sel))) ui.sel = (list.find((t) => t.state === 'in_progress' && t.photos.length) || list[0])?.id || null;
   const sel = ui.sel ? ticketById(s, ui.sel) : null;
   const depts = [['all', 'All departments'], ['housekeeping', 'Housekeeping'], ['maintenance', 'Maintenance'], ['front_desk', 'Front desk'], ['unassigned', 'Unassigned']];
@@ -146,13 +146,14 @@ function viewBoard() {
   <div class="split">
     <div>
       <div class="board-tools">
-        <div class="tabs-row" role="group" aria-label="Show">${tab('open', 'Open', open.length)}${tab('waiting', 'Waiting', waitingTickets().length)}${tab('done', 'Done')}</div>
+        <div class="tabs-row" role="group" aria-label="Show">${tab('open', 'Open', counts.open)}${tab('waiting', 'Waiting', counts.waiting)}${tab('done', 'Done', counts.done)}</div>
         <div class="filters">
           <label class="sr" for="dept">Department</label><select id="dept">${depts.map(([k, l]) => `<option value="${k}" ${ui.dept === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <label class="search">${icon('search')}<span class="sr">Search tickets</span><input type="search" id="q" placeholder="Search room, task, person" value="${esc(ui.q)}"></label>
         </div>
       </div>
-      ${list.length ? `<table class="jobs"><thead><tr><th>Room &amp; task</th><th>Assigned to</th><th>Status</th><th>Last chat update</th></tr></thead><tbody>${list.map(jobRow).join('')}</tbody></table>` : emptyState('Nothing here.')}
+      ${list.length ? `<p class="muted small phone-only tap-hint">Tap a job to see its photo, chat and timeline.</p>` : ''}
+      ${list.length ? `<table class="jobs"><thead><tr><th>Room &amp; task</th><th>Assigned to</th><th>Status</th><th>Last chat update</th></tr></thead><tbody>${list.map(jobRow).join('')}</tbody></table>` : emptyState(ui.q.trim() || ui.dept !== 'all' ? 'Nothing matches.' : ui.tab === 'done' ? 'Nothing finished and signed off today yet.' : ui.tab === 'waiting' ? 'Nothing waiting for your approval.' : 'Nothing open.')}
     </div>
     <aside class="side card" id="side" aria-label="Ticket">${sel ? ticketPanel(sel) : emptyState('Choose a ticket to see its chat and timeline.')}</aside>
   </div>`;
@@ -339,7 +340,10 @@ function viewRooms() {
   const s = S();
   const f = ui.roomFilter;
   const openAt = (kind, id) => s.tickets.filter((t) => (ACTIVE(t) || t.state === 'done') && t.location && t.location.kind === kind && String(t.location.id) === String(id));
-  const floors = [...new Set(s.rooms.map((r) => r.floor).filter((x) => x != null))].sort((a, b) => b - a);
+  // Every room on the one room list is drawn on its floor; the ground floor also has the common areas.
+  const floors = roomFloors(s);
+  // On a phone the panel is a sheet that opens on a tap, so no tile looks chosen until then.
+  const selKey = isWide() ? ui.room : null;
   if (!ui.room) {
     const firstAttention = s.rooms.find((r) => roomState(s, r) === 'attention' && s.tickets.some((t) => t.room === r.number && t.recurring && ACTIVE(t))) || s.rooms.find((r) => roomState(s, r) === 'attention');
     ui.room = firstAttention ? 'room:' + firstAttention.number : 'room:' + s.rooms[0].number;
@@ -352,16 +356,19 @@ function viewRooms() {
     const show = f === 'all' || f === st;
     if (!show) return '';
     const [w, ic] = ROOM_WORD[st];
-    return `<button type="button" class="tile ${st} ${ui.room === 'room:' + r.number ? 'sel' : ''}" data-act="room" data-loc="room:${r.number}" aria-label="Room ${r.number}, ${w}${o.length ? ', ' + o.length + ' open tasks' : ''}"><b>${r.number}</b><small>${icon(ic)}${w}</small></button>`;
+    return `<button type="button" class="tile ${st} ${selKey === 'room:' + r.number ? 'sel' : ''}" data-act="room" data-loc="room:${r.number}" aria-label="Room ${r.number}, ${w}${o.length ? ', ' + o.length + ' open tasks' : ''}"><b>${r.number}</b><small>${icon(ic)}${w}</small></button>`;
   };
   const areaTile = (a) => {
     const o = openAt('area', a.id);
     const st = o.some((t) => t.department === 'maintenance') ? 'attention' : o.length ? 'cleaning' : 'ready';
-    return `<button type="button" class="tile area ${st} ${ui.room === 'area:' + a.id ? 'sel' : ''}" data-act="room" data-loc="area:${a.id}" aria-label="${esc(a.label)}${o.length ? ', ' + o.length + ' open tasks' : ''}"><b>${esc(a.label)}</b><small>${o.length ? `${o.length} open` : 'All clear'}</small></button>`;
+    return `<button type="button" class="tile area ${st} ${selKey === 'area:' + a.id ? 'sel' : ''}" data-act="room" data-loc="area:${a.id}" aria-label="${esc(a.label)}${o.length ? ', ' + o.length + ' open tasks' : ''}"><b>${esc(a.label)}</b><small>${o.length ? `${o.length} open` : 'All clear'}</small></button>`;
   };
-  const floorsHtml = f === 'areas' ? '' : floors.map((fl) => { const tiles = s.rooms.filter((r) => r.floor === fl).map(tile).join(''); return tiles ? `<section class="floor"><h2>Floor ${fl}</h2><div class="tiles">${tiles}</div></section>` : ''; }).join('');
-  const areasHtml = f === 'all' || f === 'areas' ? `<section class="floor"><h2>Ground Floor</h2><div class="tiles areas">${s.areas.map(areaTile).join('')}</div></section>` : '';
-  return `<div class="page-h"><div><h1>Rooms</h1><p>Live room status from the staff chat, open tasks and each room's history.</p></div></div>
+  const roomTiles = (fl) => (f === 'areas' ? '' : s.rooms.filter((r) => r.floor === fl).map(tile).join(''));
+  const floorsHtml = floors.filter((fl) => fl !== 0).map((fl) => { const tiles = roomTiles(fl); return tiles ? `<section class="floor"><h2>${floorName(fl)}</h2><div class="tiles">${tiles}</div></section>` : ''; }).join('');
+  const groundRooms = roomTiles(0);
+  const groundAreas = f === 'all' || f === 'areas' ? s.areas.map(areaTile).join('') : '';
+  const areasHtml = groundRooms || groundAreas ? `<section class="floor"><h2>${floorName(0)}</h2>${groundRooms ? `<div class="tiles">${groundRooms}</div>` : ''}${groundAreas ? `<div class="tiles areas"${groundRooms ? ' style="margin-top:10px"' : ''}>${groundAreas}</div>` : ''}</section>` : '';
+  return `<div class="page-h"><div><h1>Rooms</h1><p>${esc(roomSummary(s))}. Live room status from the staff chat, open tasks and each room's history.</p><p class="muted small phone-only tap-hint">Tap a room to see its tasks and history.</p></div></div>
     <div class="rooms-grid">
       <div><div class="chips" role="group" aria-label="Show">${chip('all', 'All')}${chip('ready', 'Ready')}${chip('attention', 'Attention')}${chip('cleaning', 'Cleaning')}${chip('areas', 'Common Areas')}</div>${floorsHtml}${areasHtml || ''}${!floorsHtml && !areasHtml ? emptyState('No rooms match.') : ''}
         </div>
@@ -415,6 +422,36 @@ const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateWords = (d) => `${DAY[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`; // "Tue 21 Jan 2025"
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+// The handover note, written from the same lists the Handover tables show (so its numbers are the tables' numbers).
+function handoverNote({ s, name, next, day, done, todo, reports, checks, label, progress }) {
+  const who = (id) => (id ? actorName(id) : 'nobody yet');
+  const later = s.tickets.filter(ACTIVE).length - todo.length;
+  const waiting = waitingTickets().length;
+  const L = [];
+  L.push(`${s.name}: ${name} handover to the ${next}, ${dateWords(day)}`);
+  L.push(`${plural(done.length, 'task')} completed, ${plural(todo.length, 'task')} still to do, ${plural(reports.length, 'new worker report')}, ${plural(checks.length, 'item')} needing checking.`);
+  L.push('');
+  L.push(`COMPLETED THIS SHIFT (${done.length})`);
+  if (!done.length) L.push('- nothing completed this shift');
+  for (const t of done) L.push(`- ${where(t)}, ${taskOf(t)} (${who(t.assignee)}${t.state === 'verified' ? ', signed off' : ', waiting for sign-off'})`);
+  L.push('');
+  L.push(`STILL TO DO (${todo.length})`);
+  if (!todo.length) L.push('- nothing due in this shift');
+  for (const t of todo) L.push(`- ${where(t)}, ${taskOf(t)}: ${PRIO_PILL[t.priority][0]}, ${who(t.assignee)}, ${progress(t)[0].toLowerCase()}, due ${dayTime(dueAt(t, s.policy))}${isOverdue(t, s.policy) ? ', OVERDUE' : ''}`);
+  L.push('');
+  L.push(`NEW WORKER REPORTS (${reports.length})`);
+  if (!reports.length) L.push('- none');
+  for (const t of reports) L.push(`- ${where(t)}, ${taskOf(t)} (${t.reporterName || 'staff'}), ticket ${ticketNo(t)}`);
+  L.push('');
+  L.push(`NEEDS CHECKING (${checks.length})`);
+  if (!checks.length) L.push('- nothing');
+  for (const x of checks) { const t = x.ticketId ? ticketById(s, x.ticketId) : null; L.push(`- ${label(x)}${t ? `: ${where(t)}, ${taskOf(t)}` : x.title ? `: ${x.title}` : ''}`); }
+  if (later > 0 || waiting > 0) {
+    L.push('');
+    L.push(`Also on the Board: ${[later > 0 ? `${plural(later, 'more open job')} due after this shift` : '', waiting > 0 ? `${waiting} waiting for approval` : ''].filter(Boolean).join(', ')}.`);
+  }
+  return L.join('\n');
+}
 function viewHandover() {
   const s = S();
   const [cKey, cDate] = currentShift();
@@ -427,8 +464,6 @@ function viewHandover() {
   const now = new Date();
   const h = prepareHandover(s, { from, to, shiftName: name, nextShiftName: next, now: to < now ? to : now });
   ui.handover = h;
-  const k = key + date;
-  if (ui.hoKey !== k || ui.hoText == null) { ui.hoText = h.text; ui.hoKey = k; ui.hoEdit = false; }
   const inShift = (d) => d && new Date(d) >= from && new Date(d) < to;
   const done = s.tickets.filter((t) => ['done', 'verified'].includes(t.state) && inShift(t.doneAt)).sort((x, y) => x.doneAt.localeCompare(y.doneAt));
   // Still to do: open jobs due by the end of this shift (later ones belong to the next shift's list).
@@ -438,6 +473,11 @@ function viewHandover() {
   const checks = checkingItems(s);
   const progress = (t) => (['in_progress', 'accepted'].includes(t.state) ? ['In progress', 'peach'] : ['Not started', '']);
   const CHECK_LABEL = { conflict: 'Status conflict', uncertain: 'Not sure', unassigned: 'Nobody assigned', overdue: 'Overdue', escalation: 'Escalated', connection: 'Chat connection' };
+  // The handover note is written from exactly these lists (the tables on this page), never counted separately, and
+  // is rewritten whenever they change, until the manager edits it by hand.
+  const k = key + date;
+  if (ui.hoKey !== k) { ui.hoKey = k; ui.hoEdit = false; ui.hoEdited = false; ui.hoText = null; }
+  if (ui.hoText == null || !ui.hoEdited) ui.hoText = handoverNote({ s, name, next, day: base, done, todo, reports, checks, label: (x) => CHECK_LABEL[x.type] || ATT_LABEL[x.type] || x.type, progress });
   const checkCard = (x) => {
     const t = x.ticketId ? ticketById(s, x.ticketId) : null;
     const m = x.messageId ? s.messages[x.messageId] : null;
@@ -453,7 +493,7 @@ function viewHandover() {
         <section class="card"><div class="panel-h"><h2>Completed this shift (${plural(done.length, 'task')})</h2></div>
           ${done.length ? `<table class="simple"><thead><tr><th>Room</th><th>Task</th><th>Worker</th></tr></thead><tbody>${done.map((t) => `<tr data-act="open-ticket" data-id="${t.id}" style="cursor:pointer"><td><b>${esc(where(t))}</b></td><td>${esc(taskOf(t))}${t.state === 'done' ? ' <span class="pill terra">Awaiting approval</span>' : ''}</td><td>${t.assignee ? `<span class="who-cell">${avatar(t.assignee, 22)}${esc(first(actorName(t.assignee)))}</span>` : '<span class="muted">Unassigned</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nothing completed in this shift yet.</p>'}</section>
         <section class="card"><div class="panel-h"><h2>Still to do (${plural(todo.length, 'task')})</h2></div>
-          ${todo.length ? `<div class="table-wrap"><table class="simple"><thead><tr><th>Room</th><th>Task</th><th>Priority</th><th>Responsible</th><th class="hide-s">Due</th><th>Progress</th></tr></thead><tbody>${todo.map((t) => { const [pl, pt] = PRIO_PILL[t.priority]; const [gl, gt] = progress(t); const due = dueAt(t, s.policy); return `<tr data-act="open-ticket" data-id="${t.id}" style="cursor:pointer"><td><b>${esc(where(t))}</b></td><td>${esc(taskOf(t))}</td><td><span class="pill ${pt}">${pl}</span></td><td>${t.assignee ? esc(first(actorName(t.assignee))) : '<span class="muted">Unassigned</span>'}</td><td class="hide-s ${isOverdue(t, s.policy) ? 'late' : ''}">${dayTime(due)}</td><td><span class="pill ${gt}">${gl}</span></td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">Nothing due in this shift.</p>'}</section>
+          ${todo.length ? `<table class="simple todo stack-s"><thead><tr><th>Room</th><th>Task</th><th>Priority</th><th>Responsible</th><th class="hide-s">Due</th><th>Progress</th></tr></thead><tbody>${todo.map((t) => { const [pl, pt] = PRIO_PILL[t.priority]; const [gl, gt] = progress(t); const due = dueAt(t, s.policy); return `<tr data-act="open-ticket" data-id="${t.id}" style="cursor:pointer"><td class="c-room"><b>${esc(where(t))}</b></td><td class="c-task">${esc(taskOf(t))}</td><td class="c-prio"><span class="pill ${pt}">${pl}</span></td><td class="c-resp">${t.assignee ? esc(first(actorName(t.assignee))) : '<span class="muted">Unassigned</span>'}</td><td class="c-due hide-s ${isOverdue(t, s.policy) ? 'late' : ''}">${dayTime(due)}</td><td class="c-prog"><span class="pill ${gt}">${gl}</span></td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">Nothing due in this shift.</p>'}</section>
       </div>
       <div class="stack">
         <section class="card"><div class="panel-h"><h2>New worker reports (${plural(reports.length, 'new report')})</h2></div>
@@ -659,7 +699,7 @@ function shareSheet(title, body, extra = '') {
 document.addEventListener('input', (e) => {
   const id = e.target.id;
   if (id === 'q') { ui.q = e.target.value; render(); }
-  if (id === 'ho-text') ui.hoText = e.target.value;
+  if (id === 'ho-text') { ui.hoText = e.target.value; ui.hoEdited = true; }
   if (id === 'imp-text') ui.imp.text = e.target.value;
   if (id === 'nt-what') { ui.nt.what = e.target.value; ntSmartFill(ui.nt); render(); }
   if (id === 'nt-msg') { ui.nt.msg = e.target.value; ui.nt.edited = true; }
@@ -780,7 +820,7 @@ document.addEventListener('click', async (e) => {
         return commit();
       }
       case 'ho-edit': ui.hoEdit = !ui.hoEdit; render(); if (ui.hoEdit) $('#ho-text')?.focus(); return;
-      case 'ho-rebuild': ui.hoText = null; render(); toast('Rebuilt from the tickets'); return;
+      case 'ho-rebuild': ui.hoText = null; ui.hoEdited = false; render(); toast('Rebuilt from the tickets'); return;
       case 'ho-review': closeSheet(); return openNeeds(el.dataset.id || null);
       case 'ho-approve': {
         const text = $('#ho-text').value.trim();
@@ -853,8 +893,14 @@ function onRoute() {
 // ---------------------------------------------------------------- boot
 $('#logo').insertAdjacentHTML('afterbegin', logoMark);
 $('#newbtn').innerHTML = `${icon('plus')}<span class="full">New ticket</span><span class="short">New</span>`;
-$('#reset').addEventListener('click', () => { ctx.S = store.reset(); ui.sel = null; ui.room = null; ui.nt = null; ui.hoText = null; closeSheet(); toast('The demo hotel is back to the start'); });
+$('#reset').addEventListener('click', () => { ctx.S = store.reset(); ui.sel = null; ui.room = null; ui.nt = null; ui.hoText = null; ui.hoEdited = false; closeSheet(); toast('The demo hotel is back to the start'); });
 window.addEventListener('hashchange', onRoute);
+// Crossing the desktop width: wide screens show the Board and Rooms panels beside the list; phones show them as a
+// sheet that slides up when a job or room is tapped. Close a panel sheet when the screen becomes wide.
+matchMedia('(min-width: 1024px)').addEventListener('change', (e) => {
+  if (e.matches && (ui.sheet?.kind === 'ticket' || ui.sheet?.kind === 'room') && ['board', 'rooms'].includes(route().page)) { closeSheet(); ui.sheet = null; }
+  render();
+});
 store.subscribe((s) => { ctx.S = s; render(); });
 ctx.S = store.load();
 monitor(ctx.S, new Date());

@@ -615,3 +615,29 @@ table.simple td:first-child { white-space: nowrap; }
 #room-side .photo-big .dphoto { height: 110px; }
 #room-side h3 { margin: 12px 0 4px; }
 #room-side .photo-big figcaption { padding: 6px 10px; }
+
+/* ---- preview 13: phone panels as slide-up sheets, handover table that fits a phone */
+.phone-only { display: none; }
+@media (max-width: 1023px) { .phone-only { display: block; } }
+.tap-hint { margin: 4px 0 10px; }
+.page-h .tap-hint { margin: 6px 0 0; }
+@keyframes slideup { from { transform: translateY(100%); } to { transform: none; } }
+@media (max-width: 899px) { .sheet-bg .sheet { animation: slideup .22s ease-out; } }
+.sheet-body > .spread:first-child { margin-right: 52px; gap: 8px; }
+.sheet-body > .spread:first-child .pill { white-space: nowrap; }
+/* Still to do: on a phone each job is a small block (room and task, then priority, person and progress), so nothing
+   is cut off and nothing scrolls sideways. */
+@media (max-width: 600px) {
+  table.stack-s, table.stack-s tbody { display: block; width: 100%; }
+  table.stack-s thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  table.stack-s tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "room task task" "prio resp prog"; align-items: center; gap: 6px 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.stack-s tr:last-child { border-bottom: 0; }
+  table.stack-s td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.stack-s td.c-room { grid-area: room; white-space: nowrap; }
+  table.stack-s td.c-task { grid-area: task; }
+  table.stack-s td.c-prio { grid-area: prio; }
+  table.stack-s td.c-resp { grid-area: resp; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table.stack-s td.c-resp::before { content: "· "; }
+  table.stack-s td.c-due { display: none; }
+  table.stack-s td.c-prog { grid-area: prog; justify-self: end; }
+}
