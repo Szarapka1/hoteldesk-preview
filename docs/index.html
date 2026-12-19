@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HotelDesk: your staff text it, HotelDesk runs it</title>
+<meta name="description" content="Housekeeping and maintenance for independent hotels and B&Bs. Staff text in their own language; HotelDesk turns it into a job, assigns it, chases it and tells the front desk.">
+<meta name="theme-color" content="#1f4e4a">
+<link rel="preload" href="fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23b9863b'/%3E%3Cpath d='M8 21.5h16' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M9.5 21a6.5 6.5 0 0 1 13 0' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="./" id="logo">HotelDesk</a>
+    <nav>
+      <a class="link" href="#pricing">Pricing</a>
+      <a class="btn small" href="signin.html">Sign in</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap grid">
+      <div>
+        <span class="eyebrow">For hotels and B&amp;Bs with 15 to 100 rooms</span>
+        <h1>Your staff text it.<br>HotelDesk runs it.</h1>
+        <p class="lede">Housekeepers and maintenance send a quick message in their own language. HotelDesk turns it into a job, gives it to the right person on shift, chases it until it's done and keeps the front desk in the loop.</p>
+        <div class="row">
+          <a class="btn brass" href="#try">Try it now, no sign-in</a>
+          <a class="btn ghost" href="app.html">Open the demo hotel</a>
+        </div>
+      </div>
+      <div class="art" id="hero-art"></div>
+    </div>
+  </section>
+
+  <section id="try">
+    <div class="wrap">
+      <div class="try">
+        <h2>Type what your staff would text</h2>
+        <p class="sub">Any of six languages. See the job HotelDesk creates, what the front desk is told and what would change in your PMS.</p>
+        <form id="try-form" autocomplete="off">
+          <label class="sr" for="try-input">Staff message</label>
+          <input type="text" id="try-input" placeholder="e.g. AC broken room 12" maxlength="200">
+          <button class="btn brass" type="submit" aria-label="Show what happens">Go</button>
+        </form>
+        <div class="chips" id="try-chips"></div>
+        <div class="result" id="try-result" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <span class="eyebrow">What changes on day one</span>
+      <h2>Less running around. Fewer guests waiting.</h2>
+      <div class="benefits" id="benefits"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <span class="eyebrow">How it works</span>
+      <h2>Three steps, no new app for your team</h2>
+      <div class="steps">
+        <div class="step"><h3>Staff send a message</h3><p>"habitación 305 sin agua caliente". However they'd say it, in their language.</p></div>
+        <div class="step"><h3>HotelDesk makes the job</h3><p>Room, problem and urgency picked out, given to whoever's on shift with the fewest jobs.</p></div>
+        <div class="step"><h3>Nothing gets lost</h3><p>Reminders, the manager hears when a job stalls, and the handover writes itself.</p></div>
+      </div>
+      <p class="note info" style="margin-top:14px">WhatsApp for staff is coming soon. Today the whole workflow runs in the web app, and every message HotelDesk would send waits in an outbox until a manager approves it.</p>
+    </div>
+  </section>
+
+  <section id="pricing">
+    <div class="wrap">
+      <span class="eyebrow">Pricing</span>
+      <h2>One flat price. Every staff member included.</h2>
+      <p class="muted">USD per month, per property. No per-user fees, no per-room fees, cancel any month.</p>
+      <div class="prices">
+        <div class="price">
+          <h3>Inn</h3>
+          <div class="amt">$79<small> /month</small></div>
+          <ul><li>Up to 30 rooms</li><li>Unlimited staff</li><li>Six staff languages</li><li>Tickets, chasing, handover</li><li>Repeat-fault report</li></ul>
+          <a class="btn ghost block" href="signin.html?f=start">Start with Google</a>
+        </div>
+        <div class="price feat">
+          <span class="tag">Most hotels</span>
+          <h3>Hotel</h3>
+          <div class="amt">$99<small> /month</small></div>
+          <ul><li>31 to 60 rooms</li><li>Everything in Inn</li><li>PMS room status sync: Cloudbeds and Mews (coming soon)</li><li>Manager approvals and audit log</li></ul>
+          <a class="btn brass block" href="signin.html?f=start">Start with Google</a>
+        </div>
+        <div class="price">
+          <h3>House</h3>
+          <div class="amt">$129<small> /month</small></div>
+          <ul><li>61 to 100 rooms</li><li>Everything in Hotel</li><li>Several shifts and departments</li><li>Priority help setting up</li></ul>
+          <a class="btn ghost block" href="signin.html?f=start">Start with Google</a>
+        </div>
+      </div>
+
+      <h3 style="margin-top:28px">How that compares</h3>
+      <div class="scroll-x">
+        <table class="compare">
+          <thead><tr><th></th><th>HotelDesk</th><th>Quore <sup>1</sup></th><th>Group chats + paper</th></tr></thead>
+          <tbody>
+            <tr><td>Price</td><td>$79 to $129 flat, shown here</td><td>"Average $171/mo", quoted per hotel</td><td>Free</td></tr>
+            <tr><td>Contract</td><td>Month to month</td><td>1 year, then monthly</td><td>None</td></tr>
+            <tr><td>Staff users</td><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td></tr>
+            <tr><td>How staff report</td><td>A short message in their own language (6 languages)</td><td>Quore's mobile app</td><td>Any way, but nobody tracks it</td></tr>
+            <tr><td>When a job stalls</td><td>Reminder, then the manager is told</td><td>See their product pages</td><td>Someone has to notice</td></tr>
+            <tr><td>Breadth</td><td>Housekeeping and maintenance only</td><td>Wider: also front desk and management suites</td><td>Whatever you improvise</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="font-size:13px;margin-top:8px"><sup>1</sup> From <a href="https://www.quore.com/pricing" rel="noopener">quore.com/pricing</a>, read 18 Dec 2026; their own price for your hotel may differ. Many other hotel operations tools only quote after a sales call, so we have not listed guesses.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="cta">
+        <h2>Walk round the demo hotel</h2>
+        <p class="muted">Switch between housekeeper, maintenance, front desk and manager and try every screen. Sign in with Google when you're ready to set up yours.</p>
+        <div class="row" style="justify-content:center">
+          <a class="btn google" href="signin.html" id="cta-google"></a>
+          <a class="btn ghost" href="app.html">Open the demo</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <p><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="app.html">Demo</a></p>
+    <p>© 2026 HotelDesk. Built for independent hotels and B&amp;Bs.</p>
+  </div>
+</footer>
+<script type="module" src="js/landing.js"></script>
+</body>
+</html>
