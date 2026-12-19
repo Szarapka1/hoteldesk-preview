@@ -291,3 +291,25 @@ pre.handover { white-space: pre-wrap; font: 14px/1.55 ui-monospace, 'JetBrains M
   .try .chips::-webkit-scrollbar { display: none; }
   .try .chip { flex: none; }
 }
+
+/* Alongside */
+textarea { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 12px; font: 15px/1.45 var(--sans); background: var(--paper); color: var(--ink); resize: vertical; }
+textarea:focus { outline: 2px solid var(--teal); outline-offset: 1px; }
+.card.quiet { background: var(--teal-soft); border-color: transparent; box-shadow: none; margin: 4px 0 6px; }
+.alo-card { display: block; text-decoration: none; color: inherit; margin-top: 12px; border-color: var(--brass); }
+.alo-list { list-style: none; margin: 0; padding: 0; }
+.alo-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.alo-row:first-child { border-top: 0; }
+.alo-row .who { font-size: 12px; color: var(--ink-3); }
+.alo-row .said { margin: 2px 0; word-break: break-word; }
+.alo-row .did { font-size: 14px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.alo-row .did span { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); flex: none; }
+.alo-row .did .dot-ticket, .alo-row .did .dot-ticket_done { background: var(--brass); }
+.alo-row .did .dot-close, .alo-row .did .dot-room_status { background: var(--teal); }
+.alo-row .did .dot-review { background: var(--clay); }
+.badge.via { background: var(--teal-soft); color: var(--teal); }
+ul.plain { margin: 0; padding-left: 18px; } ul.plain li { margin: 6px 0; }
+.stack { display: grid; gap: 12px; margin: 14px 0 18px; }
+.stack .card + .card { margin-top: 0; }
+.stack .card h3 { font-size: 18px; margin: 0 0 4px; }
+.stack .card p { margin: 0; }

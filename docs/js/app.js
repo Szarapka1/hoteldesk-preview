@@ -2,18 +2,20 @@
 import * as store from './store.js';
 import { icon, logoMark, googleG } from './icons.js';
 import { keyTagArt } from './art.js';
-import { handleMessage, runChase, moveTicket, setRoomStatus, pmsFor, staffById, roomByNo, CATEGORY_LABELS } from './agent.js';
+import { handleMessage, listenIn, runChase, moveTicket, setRoomStatus, pmsFor, staffById, roomByNo, CATEGORY_LABELS } from './agent.js';
 import { ROLE_PERSON, ROLE_INFO } from './demo-data.js';
 import { esc, ago, hhmm, LANG_NAMES, ROLE_LABEL, STATE_LABEL, HK_LABEL, pmsExplain, ticketBadges } from './render.js';
 import { ACTIVE_STATES, canRoleMove, sortTickets } from '../core/tickets.js';
 import { approve, reject, editDraft, send, canApprove, WhatsAppTwilioStub } from '../core/outbox.js';
 import { repeatFaults } from '../core/faults.js';
 import { writeHandover } from '../core/handover.js';
+import { parseChatExport, readList, readEmail, understand, summarize, describe, SOURCES } from '../core/ingest.js';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view');
 let W; // the demo world
-const ui = { ticketFilter: 'active', openTicket: null, outboxTab: 'draft', editing: null, lastResult: null, shift: null };
+const ui = { ticketFilter: 'active', openTicket: null, outboxTab: 'draft', editing: null, lastResult: null, shift: null, alo: { source: 'whatsapp', text: '', items: null, result: null } };
 const whatsapp = new WhatsAppTwilioStub();
 const inApp = { name: 'in-app', deliver: async () => ({ stub: false, id: 'in-app' }) };
 
@@ -42,7 +44,7 @@ function drawChrome(route) {
   $('#rolepick').innerHTML = `${avatar(p)}<span>${esc(firstName(p))} · ${ROLE_INFO[role()].label}</span>`;
   const drafts = W.messages.filter((m) => m.state === 'draft' && canApprove(m, role())).length;
   const mine = W.tickets.filter((t) => t.assignee === p.id && ACTIVE_STATES.has(t.state)).length;
-  const tabRoute = ['handover', 'faults'].includes(route) ? 'more' : route;
+  const tabRoute = ['handover', 'faults', 'alongside'].includes(route) ? 'more' : route;
   $('#tabbar').innerHTML = TABS.map(([r, label, ic]) => {
     const n = r === 'outbox' ? drafts : r === 'tickets' && ['housekeeper', 'maintenance'].includes(role()) ? mine : 0;
     return `<a href="#${r}" class="${tabRoute === r ? 'on' : ''}" ${tabRoute === r ? 'aria-current="page"' : ''}>${icon(ic)}${label}${n ? `<span class="dot">${n}</span>` : ''}</a>`;
@@ -63,7 +65,7 @@ function ticketCard(t, { open = false } = {}) {
   return `<article class="tk ${t.priority} ${closed ? 'closed' : ''}" data-ticket="${t.id}">
     <div class="spread"><div class="row">${t.room ? `<span class="room">${esc(t.room)}</span>` : ''}<span class="t">${esc(t.title.replace(/, (no )?room.*$/i, ''))}</span></div>
     <span class="badge ${t.state === 'done' || t.state === 'verified' ? 'clean' : ''}">${STATE_LABEL[t.state]}</span></div>
-    <div class="meta">${ticketBadges(t)}<span>${who ? esc(who.name) : 'Unassigned'}</span><span>· ${ago(t.createdAt)}</span>${t.escalationLevel ? `<span class="badge urgent">Escalated</span>` : ''}</div>
+    <div class="meta">${ticketBadges(t)}<span>${who ? esc(who.name) : 'Unassigned'}</span><span>· ${ago(t.createdAt)}</span>${t.source && SOURCES[t.source] ? `<span class="badge via">via ${esc(SOURCES[t.source])}</span>` : ''}${t.escalationLevel ? `<span class="badge urgent">Escalated</span>` : ''}</div>
     ${open ? ticketDetail(t) : ''}
   </article>`;
 }
@@ -181,6 +183,7 @@ function viewHome() {
       <div class="voice"><button class="iconbtn" type="button" disabled aria-label="Voice note (coming soon)">${icon('mic')}</button><span>Voice notes come with the WhatsApp channel. For now, type it here in any of six languages.</span></div>
       <div id="compose-result">${resultCard(ui.lastResult)}</div>
     </div>
+    <a class="card alo-card" href="#alongside"><div class="spread"><div><h3 style="margin:0">Keep your WhatsApp group, paper list and phone calls</h3><small>HotelDesk reads them and builds the board. Nobody changes anything.</small></div>${icon('share')}</div></a>
     <h2>Right now</h2>
     <div class="stats">
       <a class="stat" href="#tickets"><b>${active.length}</b><span>Open jobs</span></a>
@@ -283,6 +286,7 @@ function viewMore() {
   const user = signedInUser();
   return `<h1>More</h1>
     <div class="menu">
+      <a href="#alongside">${icon('share')}<div><b>Alongside: read what you already use</b><span>WhatsApp group, paper list, email, call notes</span></div></a>
       <a href="#handover">${icon('handover')}<div><b>Shift handover</b><span>Written from the jobs of the shift</span></div></a>
       <a href="#faults">${icon('repeat')}<div><b>Repeat faults</b><span>Rooms with the same trouble again</span></div></a>
       <a href="#" id="m-role">${icon('user')}<div><b>Switch role</b><span>See the app as housekeeper, maintenance, front desk or manager</span></div></a>
@@ -339,7 +343,77 @@ function viewFaults() {
       <p class="note" style="margin:0">${esc(g.advice)}</p></div>`).join('') : emptyState('No repeat faults. Good news.')}`;
 }
 
-const VIEWS = { home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
+
+// ---------------------------------------------------------------- Alongside
+const ALO = {
+  whatsapp: {
+    label: 'WhatsApp group', ph: 'Paste the group chat here (WhatsApp: open the group, tap its name, Export chat, Without media).',
+    how: 'The group carries on exactly as it is. Export it or forward messages to HotelDesk and it reads every line in any of six languages, in the order they happened.',
+    real: 'Export a chat in WhatsApp, or forward messages to the HotelDesk number. Nothing to install for staff. (Live forwarding needs the WhatsApp number, not set up yet.)',
+  },
+  paper: {
+    label: 'Paper list', ph: 'Type or paste the list, one room per line. Ticks, crosses and crossed-out lines count as done.',
+    how: 'The clipboard stays. Photograph today\'s list; HotelDesk reads it, turns each line into a job and ticks off what is already done.',
+    real: 'In the preview you paste what the list says. Reading a photo needs an image-reading model and is the next thing to build.',
+  },
+  email: {
+    label: 'Email', ph: 'Paste a forwarded email: From, Subject, then the message.',
+    how: 'Guests and suppliers keep writing to the address they know. Forward it, or set up a rule, and the job appears.',
+    real: 'In the preview you paste the email. A real inbox address that receives forwards is not built yet.',
+  },
+  call: {
+    label: 'Phone call', ph: 'One line per call: who called and what they said.',
+    how: 'The desk keeps answering the phone. A line typed or dictated into HotelDesk after a call becomes a job.',
+    real: 'In the preview you type the line. Voice notes and call recordings need speech reading and are not built yet.',
+  },
+};
+function viewAlongside() {
+  const a = ui.alo;
+  const cur = ALO[a.source];
+  const chips = Object.entries(ALO).map(([k, v]) => `<button class="chip ${a.source === k ? 'on' : ''}" data-asrc="${k}">${v.label}</button>`).join('');
+  let preview = '';
+  if (a.items) {
+    const u = understand(a.items);
+    const sm = summarize(u);
+    const rows = u.filter((x) => x.action !== 'skip').map((x) => `<li class="alo-row ${x.action}"><div class="who">${esc(x.sender)}${x.at ? ` · ${hhmm(x.at)}` : ''}</div><div class="said">"${esc(x.text.split('\n')[0].slice(0, 90))}"</div><div class="did"><span class="dot-${x.action}"></span>${esc(describe(x))}</div></li>`).join('');
+    preview = `<div class="card fade-in" style="margin-top:14px">
+      <div class="label">What HotelDesk understood</div>
+      <p style="margin:0 0 10px"><b>${sm.jobs}</b> job${sm.jobs === 1 ? '' : 's'}, <b>${u.filter((x) => x.action === 'close').length}</b> closed, <b>${sm.rooms}</b> room status${sm.rooms === 1 ? '' : 'es'}, <b>${sm.review}</b> to check, ${sm.skipped} chatter ignored.</p>
+      <ul class="alo-list">${rows || '<li class="muted">Nothing found.</li>'}</ul>
+      <button class="btn block" id="alo-adopt" style="margin-top:12px" ${sm.total ? '' : 'disabled'}>Put these on the board</button>
+      <p class="muted" style="font-size:13px;margin:8px 0 0">Nothing is sent to anyone. Room changes go to the practice PMS only.</p>
+    </div>`;
+  }
+  let done = '';
+  if (a.result) {
+    const r = a.result;
+    done = `<div class="card fade-in" style="margin-top:14px;border-color:var(--teal)">
+      <div class="label">Done, the board is up to date</div>
+      <p style="margin:0 0 8px"><b>${r.created.length}</b> new job${r.created.length === 1 ? '' : 's'}${r.folded.length ? `, ${r.folded.length} repeat report${r.folded.length === 1 ? '' : 's'} folded into jobs already open` : ''}, <b>${r.closed.length}</b> closed, <b>${r.rooms.length}</b> room status${r.rooms.length === 1 ? '' : 'es'} read, <b>${r.review.length}</b> left for you.</p>
+      ${r.created.some((t) => t.state === 'open' || t.state === 'assigned') ? '' : ''}
+      <div class="row"><a class="btn small" href="#tickets">See the jobs</a><a class="btn small ghost" href="#faults">Repeat faults</a><a class="btn small ghost" href="#handover">Handover</a></div>
+    </div>`;
+  }
+  return `<h1>Alongside</h1>
+    <p class="muted">Your team keeps doing what it does today. HotelDesk reads it and builds the board, the handover and the repeat-fault list from it.</p>
+    <div class="card quiet"><b>HotelDesk stays quiet.</b> It never posts in your group and never messages a guest or a staff member by itself. Anything it wants to say is a draft you approve first.</div>
+    <h2>Where does it happen today?</h2>
+    <div class="chips" style="margin-bottom:12px">${chips}</div>
+    <p style="margin:0 0 10px">${esc(cur.how)}</p>
+    <textarea id="alo-text" rows="7" placeholder="${esc(cur.ph)}" aria-label="${esc(cur.label)}">${esc(a.text)}</textarea>
+    <div class="row" style="margin-top:10px"><button class="btn" id="alo-read">Read it</button><button class="btn ghost" id="alo-sample">Use an example</button></div>
+    <p class="muted" style="font-size:13px">${esc(cur.real)}</p>
+    ${preview}${done}
+    <h2>How it connects to what you have</h2>
+    <div class="card"><ul class="plain">
+      <li><b>WhatsApp:</b> export or forward. WhatsApp's own rules do not let a business join your existing group, so there is no workaround that breaks them.</li>
+      <li><b>Cloudbeds / Mews:</b> room statuses are read and written back through the PMS's own open API, carefully, logged and with undo. Practice mode first.</li>
+      <li><b>Paper, email, phone:</b> photo, forward, or type a line.</li>
+      <li><b>Nothing to retrain:</b> staff who never open HotelDesk still get their jobs done and counted.</li>
+    </ul></div>`;
+}
+
+const VIEWS = { alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
 
 function render() {
   const route = (location.hash.slice(1) || 'home').split('?')[0];
@@ -407,6 +481,32 @@ view.addEventListener('click', async (e) => {
   const t = e.target;
   const q = (sel) => t.closest(sel);
   let b;
+  if ((b = q('[data-asrc]'))) { ui.alo = { source: b.dataset.asrc, text: '', items: null, result: null }; return render(); }
+  if (q('#alo-sample')) {
+    const k = ui.alo.source;
+    ui.alo.text = { whatsapp: sampleChat(new Date()), paper: SAMPLE_LIST, email: SAMPLE_EMAIL, call: SAMPLE_CALL }[k];
+    ui.alo.items = null; ui.alo.result = null;
+    return render();
+  }
+  if (q('#alo-read')) {
+    const text = ($('#alo-text') || {}).value || '';
+    ui.alo.text = text;
+    const k = ui.alo.source;
+    const now = new Date();
+    ui.alo.items = k === 'whatsapp' ? parseChatExport(text)
+      : k === 'email' ? readEmail(text, { at: now })
+      : k === 'call' ? readList(text, { at: now, source: 'call', sender: 'Front desk' })
+      : readList(text, { at: now, source: 'paper' });
+    ui.alo.result = null;
+    if (!ui.alo.items.length) toast(k === 'whatsapp' ? 'No messages found. Paste the exported chat text.' : 'Nothing to read yet.');
+    return render();
+  }
+  if (q('#alo-adopt')) {
+    ui.alo.result = await listenIn(W, ui.alo.items, { by: me().id });
+    ui.alo.items = null;
+    commit();
+    return;
+  }
   if ((b = q('[data-filter]'))) { ui.ticketFilter = b.dataset.filter; return render(); }
   if ((b = q('[data-otab]'))) { ui.outboxTab = b.dataset.otab; return render(); }
   if ((b = q('[data-shift]'))) { ui.shift = b.dataset.shift; return render(); }

@@ -8,6 +8,7 @@ import {
 import { MockPmsAdapter, SafeSync, SyncLog } from '../core/pms.js';
 import { createDraft } from '../core/outbox.js';
 import { isRepeat } from '../core/faults.js';
+import { understand, summarize, SOURCES } from '../core/ingest.js';
 
 export { CATEGORY_LABELS };
 
@@ -156,4 +157,55 @@ export function moveTicket(world, id, to, { by, role, at = new Date(), assignee,
     draft(world, { audience: 'front_desk', channel: 'in_app', kind: 'notice', ticketId: id, at, body: frontDeskNotice(next, { at }) });
   }
   return next;
+}
+
+// ---- Alongside: read what the hotel already writes and put it on the board, silently.
+// Never drafts a message to staff or guests: they already know, they wrote it. The only
+// thing that leaves is a room status, and only through SafeSync (practice mode by default).
+function staffByName(world, name) {
+  const n = String(name || '').toLowerCase().trim();
+  if (!n) return null;
+  return world.staff.find((s) => s.name.toLowerCase() === n) || world.staff.find((s) => s.name.toLowerCase().split(' ')[0] === n.split(' ')[0]) || null;
+}
+
+export async function listenIn(world, items, { by = null } = {}) {
+  const understood = understand(items).sort((a, b) => new Date(a.at) - new Date(b.at));
+  const res = { created: [], closed: [], rooms: [], folded: [], review: [], skipped: 0, source: items[0]?.source || 'typed' };
+  for (const u of understood) {
+    const p = u.parsed;
+    const at = new Date(u.at);
+    const who = staffByName(world, u.sender);
+    const reporter = who?.id || by;
+    if (u.action === 'skip') { res.skipped++; continue; }
+    if (u.action === 'review') { res.review.push(u); continue; }
+    if (u.action === 'close') {
+      const open = world.tickets.find((t) => t.room === p.room && ACTIVE_STATES.has(t.state) && t.kind === 'maintenance');
+      if (open) { const d = finish(open, reporter, at); replaceTicket(world, d); res.closed.push(d); } else res.review.push({ ...u, why: 'No open fault to close' });
+      continue;
+    }
+    if (u.action === 'room_status' || u.action === 'dnd') {
+      const r = await setRoomStatus(world, p.room, p.status, { by: reporter, at, reason: 'read from ' + SOURCES[u.source] });
+      res.rooms.push({ room: p.room, status: p.status, pms: r.pms, note: r.note });
+      if (p.status === 'clean' || p.status === 'inspected') {
+        const hk = world.tickets.find((t) => t.room === p.room && ACTIVE_STATES.has(t.state) && t.kind === 'housekeeping' && t.category === 'cleaning');
+        if (hk) { const d = finish(hk, reporter, at); replaceTicket(world, d); res.closed.push(d); }
+      }
+      continue;
+    }
+    // A job. The same room and fault already open? Fold it in instead of making a twin.
+    const twin = world.tickets.find((t) => t.room === p.room && t.category === p.category && ACTIVE_STATES.has(t.state));
+    if (twin) {
+      twin.events.push({ at: at.toISOString(), type: 'note', by: reporter, note: `Reported again in ${SOURCES[u.source]}: "${p.text.slice(0, 80)}"` });
+      res.folded.push(twin);
+      continue;
+    }
+    let t = createTicket(p, { propertyId: world.propertyId, by: reporter, at });
+    t.source = u.source;
+    t = autoAssign(t, world.staff, world.tickets, { at }).ticket;
+    if (u.action === 'ticket_done') t = finish(t, t.assignee || reporter, at);
+    world.tickets.unshift(t);
+    res.created.push(t);
+  }
+  res.summary = summarize(understood);
+  return res;
 }
