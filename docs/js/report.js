@@ -1,9 +1,9 @@
 // report.js: the backup staff page. No login, one big button, works with no WhatsApp at all.
 // The report goes through the same engine as a group-chat message (source "web").
-import * as store from './store.js';
-import { ingest } from '../core/conversation.js';
-import { monitor } from '../core/monitor.js';
-import { logoMark } from './icons.js';
+import * as store from './store.js?v=15';
+import { ingest } from '../core/conversation.js?v=15';
+import { monitor } from '../core/monitor.js?v=15';
+import { logoMark } from './icons.js?v=15';
 
 document.getElementById('logo')?.insertAdjacentHTML('afterbegin', logoMark);
 

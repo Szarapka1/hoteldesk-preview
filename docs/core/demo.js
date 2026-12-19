@@ -4,10 +4,10 @@
 // for fiction). Nothing here is a real hotel, guest or worker.
 // The day is built by running the conversation through the real engine (ingest), plus the manager's own actions
 // through the same functions the app uses (confirmDraft, managerComplete), so what the demo shows is what the code does.
-import { createHotel, ingest, signOff, managerComplete, NUDGE } from './conversation.js';
-import { draftFromManager, confirmDraft } from './create.js';
-import { monitor } from './monitor.js';
-import { defaultPolicy } from './policy.js';
+import { createHotel, ingest, signOff, managerComplete, NUDGE } from './conversation.js?v=15';
+import { draftFromManager, confirmDraft } from './create.js?v=15';
+import { monitor } from './monitor.js?v=15';
+import { defaultPolicy } from './policy.js?v=15';
 
 export const DEMO_HOTEL_ID = 'demo-riverside';
 export const DEMO_HOTEL_NAME = 'Riverside Hotel';

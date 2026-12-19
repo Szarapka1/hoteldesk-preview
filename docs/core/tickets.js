@@ -2,7 +2,7 @@
 // chase/escalation rules and front-desk notice drafts. Pure functions:
 // every change returns a NEW ticket object; nothing is mutated.
 
-import { CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js';
+import { CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=15';
 
 export const STATES = ['open', 'assigned', 'accepted', 'in_progress', 'done', 'verified', 'cancelled'];
 export const ACTIVE_STATES = new Set(['open', 'assigned', 'accepted', 'in_progress']);

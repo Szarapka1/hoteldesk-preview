@@ -2,7 +2,7 @@
 // app runs on a clock that starts at that time on today's real date and then moves at normal speed.
 // Only the no-argument forms change (new Date() and Date.now()); new Date(anything) is untouched.
 // Imported first by the demo app only. A real hotel's app would not load it.
-import { DEMO_MOMENT } from '../core/demo.js';
+import { DEMO_MOMENT } from '../core/demo.js?v=15';
 
 const RealDate = globalThis.__RealDate || Date;
 globalThis.__RealDate = RealDate;

@@ -1,6 +1,6 @@
 // policy.js: what Turndown may do by itself for one hotel, and what always waits for a person.
 // The table mirrors the product promise. Approval-required rows are LOCKED: no setting turns them automatic.
-import { normalise } from './parse.js';
+import { normalise } from './parse.js?v=15';
 
 export const AUTOMATION = [
   { key: 'routine_tickets', label: 'Create routine tickets from the group chat', mode: 'automatic' },

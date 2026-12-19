@@ -2,8 +2,8 @@
 // database rows, scoped to that hotel; that path is not wired into this preview.
 // The demo is rebuilt on every visit until the manager changes something; then it is kept (up to 12 hours) and
 // its clock carries on from the demo moment (js/clock.js).
-import { realNow, startedAt, DEMO_START } from './clock.js';
-import { makeDemoHotel } from '../core/demo.js';
+import { realNow, startedAt, DEMO_START } from './clock.js?v=15';
+import { makeDemoHotel } from '../core/demo.js?v=15';
 
 const KEY = 'turndown-demo-v4'; // v4: the demo day is today's date (v3 was the design's 2025 date)
 const MAX_AGE_H = 12;

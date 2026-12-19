@@ -1,13 +1,13 @@
 // hotel.js: the signed-in manager's own hotel record in Supabase (project ogenesavpelhekalfoqi).
 // After Google sign-in (js/signin.js) the app asks my_hotel(). If there is none, the first-run card asks for the
 // hotel's name, time zone and number of rooms and calls create_hotel(). The first caller becomes its manager.
-// Only the public publishable key is here; the user's own access token comes from sessionStorage.
+// Only the public publishable key is here; the user's own access token comes from the session store (js/session.js:
+// localStorage, so it survives a fresh tab).
 // Signed-out visitors never reach this file's network calls: they get the demo hotel.
 
 export const SB = 'https://ogenesavpelhekalfoqi.supabase.co';
 export const KEY = 'sb_publishable_DLYwF9zHvIcQt-LljZVG0Q_s9gamqgM';
-const SESSION = 'turndown-session';
-const USER = 'turndown-user';
+import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=15';
 
 export class HotelError extends Error {
   constructor(message, { kind = 'server', status = 0, code = '' } = {}) {
@@ -25,13 +25,14 @@ export function readSession(storage) {
     return s && s.access_token ? s : null;
   } catch { return null; }
 }
+// Token expiry is judged on the real clock: the demo app's clock.js moves Date.now() to the demo moment.
+const realNow = () => (globalThis.__RealDate || Date).now();
 // expires_at is in seconds (as Supabase returns it). A minute's margin so a call does not die in flight.
-export function isExpired(session, now = Date.now()) {
+export function isExpired(session, now = realNow()) {
   return !!session?.expires_at && session.expires_at * 1000 < now + 60e3;
 }
 export function clearSession(storage) {
-  storage.removeItem(SESSION);
-  storage.removeItem(USER);
+  clearAuth(storage);
 }
 
 async function readJson(r) {
@@ -54,12 +55,13 @@ export async function refreshSession({ fetch, storage, session }) {
   const j = await readJson(r);
   if (!r.ok || !j?.access_token) throw new HotelError('Your sign-in has expired. Please sign in again.', { kind: 'signin', status: r.status });
   const next = { access_token: j.access_token, refresh_token: j.refresh_token || session.refresh_token, expires_at: j.expires_at, user_id: j.user?.id || session.user_id };
-  storage.setItem(SESSION, JSON.stringify(next));
+  // Supabase rotates the refresh token: the new one must be kept, or the next refresh is refused.
+  try { storage.setItem(SESSION, JSON.stringify(next)); } catch { /* storage blocked: this page still works with it */ }
   return next;
 }
 
 // One RPC call with the user's token. Refreshes an expired token first, and once more if the server says 401.
-export async function rpc(name, body, { fetch, storage, now = Date.now() }) {
+export async function rpc(name, body, { fetch, storage, now = realNow() }) {
   let session = readSession(storage);
   if (!session) throw new HotelError('You are not signed in.', { kind: 'signin' });
   if (isExpired(session, now)) session = await refreshSession({ fetch, storage, session });

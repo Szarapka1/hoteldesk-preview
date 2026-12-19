@@ -1,5 +1,6 @@
-import { logoMark, googleG, icon } from './icons.js';
-import { bellArt } from './art.js';
+import { logoMark, googleG, icon } from './icons.js?v=15';
+import { bellArt } from './art.js?v=15';
+import { authStorage, SESSION_KEY, USER_KEY } from './session.js?v=15';
 
 document.getElementById('logo').insertAdjacentHTML('afterbegin', logoMark);
 document.getElementById('art').innerHTML = bellArt;
@@ -39,8 +40,10 @@ async function onCredential(resp) {
     if (!r.ok || !j.access_token) throw new Error(j.msg || j.error_description || 'refused');
     const m = (j.user && j.user.user_metadata) || {};
     const p = decodeJwt(resp.credential);
-    sessionStorage.setItem('turndown-user', JSON.stringify({ name: m.name || p.name, email: (j.user && j.user.email) || p.email, verified: true }));
-    sessionStorage.setItem('turndown-session', JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user_id: j.user && j.user.id }));
+    // Kept in localStorage (js/session.js), so the app stays signed in in a new tab or after the browser drops the page.
+    const auth = authStorage();
+    auth.setItem(USER_KEY, JSON.stringify({ name: m.name || p.name, email: (j.user && j.user.email) || p.email, verified: true }));
+    auth.setItem(SESSION_KEY, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user_id: j.user && j.user.id }));
     location.href = 'app.html#board';
   } catch (e) {
     if (msg) { msg.hidden = false; msg.textContent = 'Sign-in could not be verified (' + e.message + '). Please try again.'; }

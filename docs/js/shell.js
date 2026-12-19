@@ -1,12 +1,13 @@
 // shell.js: what every page of the Turndown manager app shares: the demo record, the signed-in person,
 // small rendering helpers, the sheet/panel and toasts.
-import { icon } from './icons.js';
-import { CATEGORY_LABELS } from '../core/parse.js';
-import { DEPARTMENTS, locationLabel } from '../core/locations.js';
-import { DEMO_USERS } from '../core/demo.js';
-import { ACTIVE_STATES } from '../core/tickets.js';
-import { openAttention } from '../core/conversation.js';
-import { demoPhoto } from './art.js';
+import { icon } from './icons.js?v=15';
+import { CATEGORY_LABELS } from '../core/parse.js?v=15';
+import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=15';
+import { DEMO_USERS } from '../core/demo.js?v=15';
+import { ACTIVE_STATES } from '../core/tickets.js?v=15';
+import { openAttention } from '../core/conversation.js?v=15';
+import { demoPhoto } from './art.js?v=15';
+import { authStorage, readJsonItem, USER_KEY } from './session.js?v=15';
 
 export const ctx = { S: null, ui: {}, render: () => {} };
 
@@ -34,7 +35,7 @@ export function me() {
   return ctx.S.users.find((u) => u.id === 'u1') || DEMO_USERS[0];
 }
 export function signedInUser() {
-  try { return JSON.parse(sessionStorage.getItem('turndown-user') || 'null'); } catch { return null; }
+  return readJsonItem(authStorage(), USER_KEY);
 }
 
 export const staff = (id) => ctx.S.staff.find((x) => x.id === id) || null;

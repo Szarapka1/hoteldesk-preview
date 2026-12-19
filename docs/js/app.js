@@ -1,29 +1,30 @@
 // Turndown manager app: Board, Rooms, Handover, Settings, and New ticket (reached by its button).
 // For the manager and the people the manager authorises. Staff never use it: they talk in their WhatsApp chat.
 // In this preview it runs on a clearly labelled DEMO hotel kept in this browser. Nothing is ever sent.
-import './clock.js'; // first: the demo hotel's clock (the design's moment, then normal time)
-import * as store from './store.js';
-import { icon, logoMark } from './icons.js';
+import './clock.js?v=15'; // first: the demo hotel's clock (the design's moment, then normal time)
+import * as store from './store.js?v=15';
+import { icon, logoMark } from './icons.js?v=15';
 import {
   ctx, esc, $, ago, hhmm, dayTime, me, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
   photoThumb, thumb, photoImg, photoKey, emptyState, STATE_LABEL, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS, CATEGORY_LABELS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate,
-} from './shell.js';
-import { roomFloors, floorName, roomSummary } from './rooms.js';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js';
+} from './shell.js?v=15';
+import { roomFloors, floorName, roomSummary } from './rooms.js?v=15';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=15';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention, relevantMessages,
   locationHistory, openAttention, ticketById,
-} from '../core/conversation.js';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js';
-import { draftFromManager, confirmDraft } from '../core/create.js';
-import { prepareHandover } from '../core/handover.js';
-import { handSendLinks } from '../core/channels.js';
-import { createDraft, approve } from '../core/outbox.js';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js';
-import { locationLabel, extractLocation } from '../core/locations.js';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords } from './hotel.js';
+} from '../core/conversation.js?v=15';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=15';
+import { draftFromManager, confirmDraft } from '../core/create.js?v=15';
+import { prepareHandover } from '../core/handover.js?v=15';
+import { handSendLinks } from '../core/channels.js?v=15';
+import { createDraft, approve } from '../core/outbox.js?v=15';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=15';
+import { locationLabel, extractLocation } from '../core/locations.js?v=15';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=15';
+import { authStorage } from './session.js?v=15';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords } from './hotel.js?v=15';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -925,7 +926,8 @@ try {
 // sample, and the page says so; only the hotel's name and details are the real record.
 ctx.hotel = null;
 const FOOT_DEMO = $('.app-foot .bar > span')?.innerHTML || '';
-const hotelDeps = () => ({ fetch: (...a) => window.fetch(...a), storage: sessionStorage });
+const auth = authStorage(); // localStorage first, the preview-14 sessionStorage copy moved over (js/session.js)
+const hotelDeps = () => ({ fetch: (...a) => window.fetch(...a), storage: auth });
 function applyHotel() {
   const h = ctx.hotel;
   const chip = $('#hotelname');
@@ -942,7 +944,7 @@ function applyHotel() {
   } else if (!h && strip) strip.remove();
 }
 function signOutToDemo(toSignin) {
-  clearSession(sessionStorage);
+  clearSession(auth);
   ctx.hotel = null;
   unmountNotice();
   if (toSignin) { location.href = 'signin.html'; return; }
@@ -983,7 +985,7 @@ async function openSignedIn() {
   }
 }
 
-if (readSession(sessionStorage)) await openSignedIn();
+if (readSession(auth)) await openSignedIn();
 else onRoute();
 const open = new URLSearchParams(location.search).get('ticket');
 if (open && !document.getElementById('firstrun')) openTicket(open);

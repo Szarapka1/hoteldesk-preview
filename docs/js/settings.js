@@ -1,13 +1,14 @@
 // settings.js: the Settings page. Everything a manager configures, in one place.
-import { icon } from './icons.js';
-import { ctx, esc, $, ago, dayTime, hhmm, me, signedInUser, actorName, avatar, toast, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js';
-import { roomSummary, roomFloors, floorName } from './rooms.js';
-import * as store from './store.js';
-import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js';
-import { APP_ROLES, grant, revoke } from '../core/access.js';
-import { monitor } from '../core/monitor.js';
-import { openAttention } from '../core/conversation.js';
-import { connectionStatus } from '../core/channels.js';
+import { icon } from './icons.js?v=15';
+import { ctx, esc, $, ago, dayTime, hhmm, me, signedInUser, actorName, avatar, toast, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=15';
+import { roomSummary, roomFloors, floorName } from './rooms.js?v=15';
+import * as store from './store.js?v=15';
+import { clearAuth } from './session.js?v=15';
+import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=15';
+import { APP_ROLES, grant, revoke } from '../core/access.js?v=15';
+import { monitor } from '../core/monitor.js?v=15';
+import { openAttention } from '../core/conversation.js?v=15';
+import { connectionStatus } from '../core/channels.js?v=15';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -265,7 +266,7 @@ export async function settingsClick(e) {
       }
       case 'revoke': { const u = s.users.find((x) => x.id === el.dataset.id); s.users = revoke(s.users, me(), el.dataset.id, s.hotelId); audit('access_removed', u?.name || ''); toast('Access removed'); return commit(); }
       case 'actf': ui.actFilter = el.dataset.f; return ctx.render();
-      case 'signout': if (ctx.signOut) return ctx.signOut(); sessionStorage.removeItem("turndown-user"); sessionStorage.removeItem("turndown-session"); toast('Signed out'); return ctx.render();
+      case 'signout': if (ctx.signOut) return ctx.signOut(); clearAuth(); toast('Signed out'); return ctx.render();
       case 'firstrun': return ctx.startFirstRun?.();
       case 'reset': ctx.S = store.reset(); toast('The demo hotel is back to the start'); return;
       case 'copy-invite': toast('Demo: there is no real staff chat, so there is no invite link to copy. A real hotel copies its own WhatsApp invite link here.'); return;

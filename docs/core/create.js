@@ -2,13 +2,13 @@
 // department, the deadline, the priority and who should do it, and writes the exact message it would send.
 // Nothing is created until the manager approves, and nothing is ever sent by Turndown: an approved message
 // gets hand-send links (the manager taps WhatsApp or SMS and sends it from their own phone).
-import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js';
-import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js';
-import { parseDeadline } from './deadline.js';
-import { isSafetyCritical } from './policy.js';
-import { pickInDepartment, ticketById, staffById, takeTicketNo, markRecurring } from './conversation.js';
-import { createTicket, transition, ACTIVE_STATES } from './tickets.js';
-import { createDraft, approve } from './outbox.js';
+import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=15';
+import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js?v=15';
+import { parseDeadline } from './deadline.js?v=15';
+import { isSafetyCritical } from './policy.js?v=15';
+import { pickInDepartment, ticketById, staffById, takeTicketNo, markRecurring } from './conversation.js?v=15';
+import { createTicket, transition, ACTIVE_STATES } from './tickets.js?v=15';
+import { createDraft, approve } from './outbox.js?v=15';
 
 const iso = (d) => new Date(d).toISOString();
 const hhmm = (d) => { const x = new Date(d); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
