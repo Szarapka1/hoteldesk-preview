@@ -38,7 +38,8 @@ const PAGES = {
   hotel: () => {
     const s = S();
     const floors = roomFloors(s);
-    return `<div class="card"><label>Hotel name<input type="text" id="set-name" value="${esc(s.name)}"></label><button class="btn small" data-sact="save-name" style="margin-top:10px">Save</button></div>
+    const own = ctx.hotel ? `<div class="card"><p style="margin:0"><b>${esc(ctx.hotel.name)}</b>${ctx.hotel.rooms ? `, ${ctx.hotel.rooms} rooms` : ''}${ctx.hotel.tz ? `, ${esc(ctx.hotel.tz.replace(/_/g, ' '))}` : ''}.</p><p class="muted small" style="margin:8px 0 0">Your hotel record. Renaming it and adding your own room numbers are not built yet; the name and room list below belong to the demo sample.</p></div><h2>Demo sample</h2>` : '';
+    return `${own}<div class="card"><label>Hotel name<input type="text" id="set-name" value="${esc(s.name)}"></label><button class="btn small" data-sact="save-name" style="margin-top:10px">Save</button></div>
       <h2>Rooms</h2><div class="card"><p style="margin:0"><b>${esc(roomSummary(s))}.</b></p><ul class="plain" style="margin:8px 0 0">${floors.map((f) => `<li><b>${floorName(f)}:</b> ${s.rooms.filter((r) => r.floor === f).map((r) => esc(r.number)).join(', ')}</li>`).join('')}${s.rooms.some((r) => r.floor == null) ? `<li><b>No floor set:</b> ${s.rooms.filter((r) => r.floor == null).map((r) => esc(r.number)).join(', ')}</li>` : ''}</ul><p class="small" style="margin:8px 0 0">The Rooms page draws exactly this list. The board and the staff chat use the room number.</p><p class="muted small" style="margin:8px 0 0">In a real hotel you add rooms once when you sign up. Room numbers are how Nudge knows where a job is.</p></div>
       <h2>Common areas</h2><div class="card"><ul class="plain">${s.areas.map((a) => `<li><b>${esc(a.label)}</b> <small class="muted">recognised as: ${esc(a.words.slice(0, 6).join(', '))}${a.words.length > 6 ? '…' : ''}</small></li>`).join('')}</ul>
         <div class="row" style="margin-top:10px"><label class="grow">New area<input type="text" id="set-area" placeholder="e.g. Car park"></label><button class="btn small" data-sact="add-area">Add</button></div></div>
@@ -153,14 +154,19 @@ const PAGES = {
       <ul class="history act">${list.map((e) => { const t = e.ticketId ? s.tickets.find((x) => x.id === e.ticketId) : null; return `<li><span class="when">${dayTime(e.at)}</span><div><b>${esc(e.action.replace(/_/g, ' '))}</b> · ${e.auto ? '<span class="badge auto">Nudge</span>' : esc(actorName(e.actor))}<br><small>${t ? `<button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(t.title)}</button>` : esc(e.detail)}</small></div></li>`; }).join('')}</ul>`;
   },
   subscription: () => {
-    const n = S().rooms.length;
+    const n = ctx.hotel?.rooms || S().rooms.length;
     const plan = n <= 30 ? ['Inn', 79] : n <= 60 ? ['Hotel', 99] : ['House', 129];
     return `<div class="card"><h3>${plan[0]} plan: $${plan[1]} a month</h3><p>For ${n} rooms. Flat price per property, every staff member included, month to month.</p><p class="note info" style="margin:0">Billing is not built. Nothing is charged and no card is asked for in this preview.</p><a class="btn small ghost" href="index.html#pricing" style="margin-top:10px">See pricing</a></div>`;
   },
   support: () => `<div class="card"><p>Turndown is in preview. ${S().demo ? 'In the demo hotel the support line reads support@turndown.demo, a made-up address: nothing written there is read yet, because no domain has been chosen.' : 'There is no support address yet (no domain has been chosen).'}</p><ul class="plain"><li><a href="index.html">How Turndown works</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li><li><a href="terms.html">Terms (draft)</a></li><li><a href="install.html">Bridge install steps</a></li></ul></div>`,
   account: () => {
     const u = signedInUser();
-    return `<div class="card">${u ? `<p>Signed in as <b>${esc(u.name)}</b> (${esc(u.email || '')}). Your own hotel is not set up yet, so you are looking at the demo hotel.</p><button class="btn small ghost" data-sact="signout">Sign out</button>` : `<p>You are looking at the demo hotel without signing in.</p><a class="btn small" href="signin.html">Continue with Google</a>`}</div>
+    const h = ctx.hotel;
+    if (u && h) {
+      return `<div class="card"><p>Signed in as <b>${esc(u.name)}</b> (${esc(u.email || '')}).</p><p>Your hotel: <b>${esc(h.name)}</b>${h.rooms ? `, ${h.rooms} room${h.rooms === 1 ? '' : 's'}` : ''}${h.tz ? `, ${esc(h.tz.replace(/_/g, ' '))} time` : ''}. ${h.role && h.role !== 'manager' ? `Your role: ${esc(h.role)}.` : 'You are its manager.'}</p><button class="btn small ghost" data-sact="signout">Sign out</button></div>
+      <div class="card"><h3>Demo sample</h3><p>Until your staff chat is connected, the jobs, rooms and people on the board are the demo sample, kept on this device only. Nothing is ever sent.</p><button class="btn small ghost" data-sact="reset">Start the sample over</button></div>`;
+    }
+    return `<div class="card">${u ? `<p>Signed in as <b>${esc(u.name)}</b> (${esc(u.email || '')}). Your own hotel is not set up yet, so you are looking at the demo hotel.</p><div class="row"><button class="btn small" data-sact="firstrun">Set up my hotel</button><button class="btn small ghost" data-sact="signout">Sign out</button></div>` : `<p>You are looking at the demo hotel without signing in.</p><a class="btn small" href="signin.html">Continue with Google</a>`}</div>
       <div class="card"><h3>Demo hotel</h3><p>Invented people and messages, kept on this device only. Nothing is ever sent.</p><button class="btn small ghost" data-sact="reset">Start the demo over</button></div>`;
   },
 };
@@ -259,7 +265,8 @@ export async function settingsClick(e) {
       }
       case 'revoke': { const u = s.users.find((x) => x.id === el.dataset.id); s.users = revoke(s.users, me(), el.dataset.id, s.hotelId); audit('access_removed', u?.name || ''); toast('Access removed'); return commit(); }
       case 'actf': ui.actFilter = el.dataset.f; return ctx.render();
-      case 'signout': sessionStorage.removeItem("turndown-user"); sessionStorage.removeItem("turndown-session"); toast('Signed out'); return ctx.render();
+      case 'signout': if (ctx.signOut) return ctx.signOut(); sessionStorage.removeItem("turndown-user"); sessionStorage.removeItem("turndown-session"); toast('Signed out'); return ctx.render();
+      case 'firstrun': return ctx.startFirstRun?.();
       case 'reset': ctx.S = store.reset(); toast('The demo hotel is back to the start'); return;
       case 'copy-invite': toast('Demo: there is no real staff chat, so there is no invite link to copy. A real hotel copies its own WhatsApp invite link here.'); return;
       case 'copy-email': try { await navigator.clipboard.writeText(s.chatEmail || ''); toast('Copied. Demo address: email-in is not built yet'); } catch { toast(s.chatEmail || ''); } return;
@@ -301,7 +308,7 @@ export function viewSettings() {
   const c = s.connections[0] || {};
   const p = s.policy;
   const cards = [
-    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel info, contact details and rooms.', [['Hotel', esc(s.name)], ['Rooms', esc(roomSummary(s, { short: true }))]]),
+    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel info, contact details and rooms.', ctx.hotel ? [['Hotel', esc(ctx.hotel.name)], ['Rooms', ctx.hotel.rooms ? `${ctx.hotel.rooms} (sample list below)` : 'Not set'], ['Time zone', esc((ctx.hotel.tz || 'Not set').replace(/_/g, ' '))]] : [['Hotel', esc(s.name)], ['Rooms', esc(roomSummary(s, { short: true }))]]),
     card('staff', 'users', 'Staff & assignments', 'Add staff, roles, and room or area assignments.', [['Staff', `${s.staff.length} staff`], ['Roles', `${n('management')} manager, ${n('housekeeping')} housekeeping, ${n('maintenance')} maintenance, ${n('front_desk')} front desk`]]),
     card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${st.tone === 'ok' ? 'sage' : st.tone === 'warn' ? 'peach' : 'bad'}" data-conn-status>${esc(st.label)}</span>`], ['Last received', esc(lastReceived(s))]]),
     card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ['Pause', onOff(c.status === 'paused')]]),

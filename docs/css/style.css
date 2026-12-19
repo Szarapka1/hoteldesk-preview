@@ -641,3 +641,31 @@ table.simple td:first-child { white-space: nowrap; }
   table.stack-s td.c-due { display: none; }
   table.stack-s td.c-prog { grid-area: prog; justify-self: end; }
 }
+
+/* ---------------------------------------------------------------- first run: name your hotel (preview 14) */
+.appbar .hotelname { min-width: 0; flex: 0 1 auto; color: #fff; font-weight: 650; font-size: 14px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.12); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appbar .hotelname[hidden] { display: none; }
+.firstrun { position: fixed; inset: 0; z-index: 80; background: var(--cream); overflow-y: auto; display: grid; place-items: center; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); }
+.fr-card { width: 100%; max-width: 480px; background: var(--paper); border: 1px solid var(--line); border-radius: 24px; padding: 28px 22px 22px; box-shadow: var(--shadow); }
+.fr-card h1 { font-size: 1.9rem; margin-bottom: 6px; }
+.fr-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; letter-spacing: -.02em; margin-bottom: 22px; color: var(--forest); }
+.fr-logo svg { width: 32px; height: 32px; flex: none; }
+.fr-card form { margin-top: 18px; }
+.fr-card label { margin: 14px 0 6px; }
+.fr-card form > label:first-child { margin-top: 0; }
+.fr-card input[type=number] { width: 100%; font: 15px/1.4 var(--font); color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 46px; }
+.fr-card input, .fr-card select { min-height: 46px; font-size: 16px; }
+.fr-card [aria-invalid=true] { border-color: var(--bad); }
+.fr-err { color: var(--bad); font-size: 13px; font-weight: 600; margin: 6px 0 0; }
+.fr-two { display: grid; grid-template-columns: 1fr; gap: 0; }
+.fr-card .btn.big { margin-top: 20px; }
+.fr-card .btn[aria-busy=true] { opacity: .75; cursor: progress; }
+.fr-card .note { margin-top: 16px; }
+.fr-foot { margin: 16px 0 0; text-align: center; line-height: 1.7; }
+.fr-acts { display: grid; gap: 10px; margin-top: 18px; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--forest); text-decoration: underline; cursor: pointer; }
+@media (min-width: 560px) {
+  .fr-card { padding: 36px 36px 28px; }
+  .fr-two { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
+}
+@media (max-width: 760px) { .appbar .hotelname { max-width: 42vw; font-size: 13px; padding: 3px 10px; } }

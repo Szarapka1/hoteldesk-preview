@@ -23,6 +23,7 @@ import { createDraft, approve } from '../core/outbox.js';
 import { parseChatExport, readList, readEmail } from '../core/ingest.js';
 import { locationLabel, extractLocation } from '../core/locations.js';
 import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords } from './hotel.js';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -917,6 +918,72 @@ try {
     ui.imp = { source: chat.length ? 'whatsapp' : 'paper', text: d.text || '', items: chat.length ? chat : importItems('paper', d.text || ''), result: null };
   }
 } catch { /* private mode */ }
-onRoute();
+
+// ---------------------------------------------------------------- the signed-in manager's own hotel
+// Signed out: the demo, exactly as before. Signed in: ask Supabase for this person's hotel (my_hotel()). None yet:
+// the first-run card creates it (create_hotel()). Until the staff chat is connected the jobs shown are still the demo
+// sample, and the page says so; only the hotel's name and details are the real record.
+ctx.hotel = null;
+const FOOT_DEMO = $('.app-foot .bar > span')?.innerHTML || '';
+const hotelDeps = () => ({ fetch: (...a) => window.fetch(...a), storage: sessionStorage });
+function applyHotel() {
+  const h = ctx.hotel;
+  const chip = $('#hotelname');
+  if (chip) { chip.hidden = !h; chip.textContent = h ? h.name : ''; }
+  const foot = $('.app-foot .bar > span');
+  if (foot) foot.innerHTML = h ? `<b>${esc(h.name)}.</b> Your hotel is set up. Until your staff chat is connected, the jobs, rooms and people shown are the demo sample, kept on this device. Nothing is ever sent.` : FOOT_DEMO;
+  document.title = h ? `${h.name} · Turndown` : 'Turndown';
+  let strip = $('#sample-strip');
+  if (h && !strip) {
+    strip = document.createElement('div');
+    strip.className = 'demo-strip'; strip.id = 'sample-strip'; strip.setAttribute('role', 'note');
+    strip.innerHTML = '<div class="bar"><span><b>Sample jobs.</b> Until your staff chat is connected, the board shows the demo sample. Nothing is sent.</span></div>';
+    $('.appbar').after(strip);
+  } else if (!h && strip) strip.remove();
+}
+function signOutToDemo(toSignin) {
+  clearSession(sessionStorage);
+  ctx.hotel = null;
+  unmountNotice();
+  if (toSignin) { location.href = 'signin.html'; return; }
+  applyHotel();
+  toast('Signed out');
+  onRoute();
+}
+function showDemoForSignedIn() { unmountNotice(); ctx.hotel = null; applyHotel(); onRoute(); }
+ctx.signOut = () => signOutToDemo(false);
+ctx.startFirstRun = () => {
+  closeSheet();
+  unmountNotice();
+  mountFirstRun({
+    user: signedInUser(),
+    logo: logoMark,
+    create: (input) => createHotel(input, hotelDeps()),
+    onDone: (h) => { ctx.hotel = h; applyHotel(); location.hash = '#board'; onRoute(); toast(`${h.name} is set up. You are its manager.`); },
+    onDemo: showDemoForSignedIn,
+    onSignOut: signOutToDemo,
+  });
+};
+async function openSignedIn() {
+  mountNotice({ title: 'Opening your hotel…', text: 'Checking your hotel record.', logo: logoMark });
+  try {
+    const h = await myHotel(hotelDeps());
+    if (h) { ctx.hotel = h; unmountNotice(); applyHotel(); onRoute(); return; }
+    ctx.startFirstRun();
+  } catch (e) {
+    if (e.kind === 'signin') {
+      mountNotice({ title: 'Please sign in again', text: errorWords(e), logo: logoMark, actions: [
+        { label: 'Sign in again', run: () => signOutToDemo(true) },
+        { label: 'Look at the demo hotel', run: () => signOutToDemo(false) }] });
+      return;
+    }
+    mountNotice({ title: 'Your hotel could not be opened', text: e.kind === 'network' ? errorWords(e) : `The server answered: ${e.message}`, logo: logoMark, actions: [
+      { label: 'Try again', run: openSignedIn },
+      { label: 'Look at the demo hotel meanwhile', run: showDemoForSignedIn }] });
+  }
+}
+
+if (readSession(sessionStorage)) await openSignedIn();
+else onRoute();
 const open = new URLSearchParams(location.search).get('ticket');
-if (open) openTicket(open);
+if (open && !document.getElementById('firstrun')) openTicket(open);
