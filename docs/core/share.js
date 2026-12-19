@@ -1,4 +1,4 @@
-// share.js: turn what the phone's Share sheet hands over into text HotelDesk can read.
+// share.js: turn what the phone's Share sheet hands over into text Turndown can read.
 // Used by the service worker and by share.html. Pure.
 export function shareToText({ title = '', text = '', url = '', files = [] } = {}) {
   const parts = [];

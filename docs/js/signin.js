@@ -5,15 +5,15 @@ document.getElementById('logo').insertAdjacentHTML('afterbegin', logoMark);
 document.getElementById('art').innerHTML = bellArt;
 
 const FEATURES = {
-  tickets: ['tickets', 'Every message becomes a job', 'Staff write the way they talk. HotelDesk picks out the room, the problem and how urgent it is.'],
-  languages: ['globe', 'Six languages', 'English, Spanish, French, Portuguese, German and Italian, read back in plain English for the desk.'],
-  chase: ['clock', 'Nothing slips through', 'Reminders go to whoever has the job; the manager hears about anything that stalls.'],
-  frontdesk: ['bell', 'The front desk always knows', 'A short note for every fault, ready for the guest who calls.'],
-  rooms: ['rooms', 'Rooms ready sooner', 'The room board updates the moment a room is clean, and your PMS after a safety check.'],
-  faults: ['repeat', 'Spot the room that keeps breaking', 'Same fault, same room, again: it shows up on its own list.'],
-  handover: ['handover', 'The handover writes itself', 'Open, done and escalated jobs, ready at shift change.'],
-  outbox: ['shield', 'You approve what goes out', 'Every message waits for your OK first.'],
-  start: ['key', 'Set up your hotel', 'Sign in, add your rooms and your team, and start with practice mode on.'],
+  tickets: ['tickets', 'Every problem becomes a ticket', 'From the group chat, with the original message, photo and sender kept behind it.'],
+  languages: ['globe', 'Six languages', 'English, Spanish, French, Portuguese, German and Italian, read back in plain English for you.'],
+  assign: ['user', 'Always someone responsible', 'The right person on shift, and volunteers taking over inside the same team.'],
+  chase: ['clock', 'Nothing slips', 'Late and unassigned jobs are flagged; follow-ups are drafted for you to approve.'],
+  photos: ['camera', 'Photo updates', 'Photos land on the right job when it is clear. A photo is evidence, never proof a repair is safe.'],
+  faults: ['repeat', 'One ticket, and the room that keeps breaking', 'Repeat reports fold into one ticket; recurring faults are flagged.'],
+  handover: ['handover', 'The handover writes itself', 'Completed, outstanding and needs-you, ready before each shift change.'],
+  outbox: ['shield', 'Only you decide what goes out', 'No message leaves Turndown without your approval, and you send it yourself.'],
+  start: ['key', 'Set up your hotel', 'Sign in, add your rooms, your team and your group chat. Nothing is sent until you approve it.'],
 };
 const f = FEATURES[new URLSearchParams(location.search).get('f')] || FEATURES.start;
 document.getElementById('feature').innerHTML = `<div class="label">${icon(f[0])} ${f[1]}</div><p style="margin:0">${f[2]}</p>`;
@@ -28,8 +28,8 @@ function decodeJwt(token) {
 // session only carries the name and email for display.
 function onCredential(resp) {
   const p = decodeJwt(resp.credential);
-  sessionStorage.setItem('hoteldesk-user', JSON.stringify({ name: p.name, email: p.email }));
-  location.href = 'app.html#home';
+  sessionStorage.setItem('turndown-user', JSON.stringify({ name: p.name, email: p.email }));
+  location.href = 'app.html#board';
 }
 
 function fallbackButton() {

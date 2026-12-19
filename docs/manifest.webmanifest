@@ -1,6 +1,6 @@
 {
-  "name": "HotelDesk",
-  "short_name": "HotelDesk",
+  "name": "Turndown",
+  "short_name": "Turndown",
   "start_url": "app.html",
   "scope": "./",
   "display": "standalone",

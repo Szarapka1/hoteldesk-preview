@@ -4,27 +4,42 @@
 
 import { CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js';
 
-export const STATES = ['open', 'assigned', 'in_progress', 'done', 'verified', 'cancelled'];
-export const ACTIVE_STATES = new Set(['open', 'assigned', 'in_progress']);
+export const STATES = ['open', 'assigned', 'accepted', 'in_progress', 'done', 'verified', 'cancelled'];
+export const ACTIVE_STATES = new Set(['open', 'assigned', 'accepted', 'in_progress']);
 export const ROLES = ['housekeeper', 'maintenance', 'front_desk', 'manager'];
+
+// Turndown's ticket lifecycle, in the words the manager sees, mapped to the stored states and events.
+// created -> assigned -> accepted -> (reassigned) -> in progress -> completed -> signed off -> recorded in room history
+export const LIFECYCLE = [
+  ['created', 'state open'],
+  ['assigned', 'state assigned'],
+  ['accepted', 'state accepted'],
+  ['reassigned', 'event reassigned (state stays assigned)'],
+  ['in progress', 'state in_progress'],
+  ['completed', 'state done'],
+  ['signed off', 'state verified'],
+  ['recorded in room history', 'event recorded (after sign-off)'],
+];
 
 // Allowed moves. Anything else throws.
 export const TRANSITIONS = {
   open: ['assigned', 'cancelled'],
-  assigned: ['assigned', 'in_progress', 'open', 'cancelled'], // assigned->assigned = reassign
-  in_progress: ['done', 'assigned', 'cancelled'],
+  assigned: ['assigned', 'accepted', 'in_progress', 'done', 'open', 'cancelled'], // assigned->assigned = reassign
+  accepted: ['assigned', 'in_progress', 'done', 'open', 'cancelled'],
+  in_progress: ['done', 'assigned', 'open', 'cancelled'],
   done: ['verified', 'in_progress'], // in_progress = reopened
-  verified: [],
+  verified: ['in_progress'], // a manager may reopen signed-off work
   cancelled: [],
 };
 
 // Who may make which move (null role = system/agent).
 const MOVE_ROLES = {
   assigned: ['manager', 'front_desk', null],
+  accepted: ['housekeeper', 'maintenance', 'manager', null],
   open: ['manager', 'front_desk', null],
-  in_progress: ['housekeeper', 'maintenance', 'manager'],
-  done: ['housekeeper', 'maintenance', 'manager'],
-  verified: ['manager', 'front_desk'],
+  in_progress: ['housekeeper', 'maintenance', 'manager', null],
+  done: ['housekeeper', 'maintenance', 'manager', null],
+  verified: ['manager', 'front_desk', null],
   cancelled: ['manager', 'front_desk'],
 };
 
@@ -89,7 +104,8 @@ export function transition(ticket, to, { by = null, role, at = new Date(), note,
   }
   if (to === 'assigned' && !assignee && !ticket.assignee) throw new Error('assign needs an assignee');
   const when = iso(at);
-  const ev = { at: when, type: to === 'assigned' && ticket.state === 'assigned' ? 'reassigned' : 'state', by, from: ticket.state, to };
+  const reassign = to === 'assigned' && ['assigned', 'accepted', 'in_progress'].includes(ticket.state) && assignee && assignee !== ticket.assignee;
+  const ev = { at: when, type: reassign || (to === 'assigned' && ticket.state === 'assigned') ? 'reassigned' : 'state', by, from: ticket.state, to };
   if (note) ev.note = note;
   const next = { ...ticket, state: to, updatedAt: when, lastProgressAt: when, events: [...ticket.events, ev] };
   if (to === 'assigned') {
@@ -99,7 +115,8 @@ export function transition(ticket, to, { by = null, role, at = new Date(), note,
   if (to === 'open') next.assignee = null;
   if (to === 'done') next.doneAt = when;
   if (to === 'verified') next.verifiedAt = when;
-  if (to === 'in_progress' && ticket.state === 'done') ev.type = 'reopened';
+  if (to === 'in_progress' && (ticket.state === 'done' || ticket.state === 'verified')) ev.type = 'reopened';
+  if (ticket.state === 'verified' && to === 'in_progress') { next.verifiedAt = null; next.doneAt = null; }
   return next;
 }
 

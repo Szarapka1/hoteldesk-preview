@@ -139,7 +139,7 @@ export class CloudbedsAdapter {
 const MEWS_TO_HK = { Dirty: 'dirty', Clean: 'clean', Inspected: 'inspected', OutOfService: 'out_of_service', OutOfOrder: 'out_of_service' };
 const HK_TO_MEWS = { dirty: 'Dirty', clean: 'Clean', inspected: 'Inspected' };
 export class MewsAdapter {
-  constructor({ fetch: f = globalThis.fetch, clientToken, accessToken, client = 'HotelDesk 1.0', baseUrl = 'https://api.mews.com' } = {}) {
+  constructor({ fetch: f = globalThis.fetch, clientToken, accessToken, client = 'Turndown 1.0', baseUrl = 'https://api.mews.com' } = {}) {
     if (!clientToken || !accessToken) throw new Error('Mews needs clientToken and accessToken');
     this.name = 'mews';
     this.fetch = f;
@@ -180,7 +180,7 @@ export class MewsAdapter {
     return { roomId: res.Id, name: res.Name, hk: MEWS_TO_HK[res.State] || 'dirty', occupied: occ, raw: res };
   }
   async writeHkStatus(resourceId, hk) {
-    if (!HK_TO_MEWS[hk]) throw new Error('Mews state not allowed from HotelDesk: ' + hk);
+    if (!HK_TO_MEWS[hk]) throw new Error('Mews state not allowed from Turndown: ' + hk);
     await this.call('resources/update', {
       ResourceUpdates: [{ ResourceId: resourceId, State: { Value: HK_TO_MEWS[hk] } }],
     });

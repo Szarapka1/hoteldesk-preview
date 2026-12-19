@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>HotelDesk: your staff text it, HotelDesk runs it</title>
-<meta name="description" content="Housekeeping and maintenance for independent hotels and B&Bs. Staff text in their own language; HotelDesk turns it into a job, assigns it, chases it and tells the front desk.">
+<title>Turndown: your team talks, Turndown takes care of the rest</title>
+<meta name="description" content="For independent hotels and B&Bs. Your team keeps its WhatsApp group; Turndown turns the conversation into a live record of every job that only the manager and the people they choose can see.">
 <meta name="theme-color" content="#1f4e4a">
 <link rel="preload" href="fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23b9863b'/%3E%3Cpath d='M8 21.5h16' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M9.5 21a6.5 6.5 0 0 1 13 0' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="icon" href="icon.svg">
 </head>
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="logo" href="./" id="logo">HotelDesk</a>
+    <a class="logo" href="./" id="logo">Turndown</a>
     <nav>
       <a class="link" href="#pricing">Pricing</a>
       <a class="btn small" href="signin.html">Sign in</a>
@@ -26,8 +26,10 @@
     <div class="wrap grid">
       <div>
         <span class="eyebrow">For hotels and B&amp;Bs with 15 to 100 rooms</span>
-        <h1>Change nothing.<br>HotelDesk reads it all.</h1>
-        <p class="lede">Keep your WhatsApp group, your paper list, your phone calls and your PMS. HotelDesk reads what your team already writes, in any language, and builds the board: jobs given to the right person, chased until done, the front desk in the loop and the shift handover written for you.</p>
+        <h1>Your team talks. Turndown takes care of the rest.</h1>
+        <p class="tagline">Assign. Communicate. Complete.</p>
+        <p class="lede">Your housekeepers and maintenance team keep talking in their WhatsApp group: text, photos, voice notes, in their own language. Nudge, the assistant inside Turndown, turns that conversation into a live record of every job: who has it, what's done, what's late, and which room keeps breaking. Only you, and the people you choose, see it.</p>
+        <ul class="hero-badges"><li>No new staff app</li><li>Photo updates</li><li>Automatic tracking</li></ul>
         <div class="row">
           <a class="btn brass" href="#try">Try it now, no sign-in</a>
           <a class="btn ghost" href="app.html">Open the demo hotel</a>
@@ -40,11 +42,13 @@
   <section id="try">
     <div class="wrap">
       <div class="try">
-        <h2>Type what your staff would text</h2>
-        <p class="sub">Any of six languages. See the job HotelDesk creates, what the front desk is told and what would change in your PMS.</p>
+        <h2>Write what someone would say in the group</h2>
+        <p class="sub">A room 12 AC fault is already on the board, given to Luis. Try a new problem, a "done", a volunteer, or a repeat report. Six languages.</p>
         <form id="try-form" autocomplete="off">
-          <label class="sr" for="try-input">Staff message</label>
-          <input type="text" id="try-input" placeholder="e.g. AC broken room 12" maxlength="200">
+          <label class="sr" for="try-from">Who says it</label>
+          <select id="try-from"><option value="hk1">Maria (housekeeping)</option><option value="hk2">Ana (housekeeping)</option><option value="mt1">Luis (maintenance)</option><option value="mt2">Sam (maintenance)</option><option value="fd1">Priya (front desk)</option></select>
+          <label class="sr" for="try-input">Message</label>
+          <input type="text" id="try-input" placeholder="e.g. toilet blocked room 7" maxlength="200">
           <button class="btn brass" type="submit" aria-label="Show what happens">Go</button>
         </form>
         <div class="chips" id="try-chips"></div>
@@ -55,36 +59,47 @@
 
   <section>
     <div class="wrap">
-      <span class="eyebrow">Works alongside what you have</span>
-      <h2>Nobody on your team has to learn anything.</h2>
-      <div class="stack">
-        <div class="card"><h3>The group chat stays</h3><p>Export it or forward messages. Every line is read and filed, and "12 done" closes the job.</p></div>
-        <div class="card"><h3>So does the clipboard</h3><p>Photograph the paper list. Ticks and crossed-out lines count as done.</p></div>
-        <div class="card"><h3>Your PMS stays the truth</h3><p>Room status flows to Cloudbeds or Mews carefully, logged, with undo. Occupied rooms are never touched.</p></div>
-        <div class="card"><h3>It stays quiet</h3><p>No bot posting in your group. Anything it would say is a draft for you to approve.</p></div>
+      <span class="eyebrow">How it works</span>
+      <h2>Nobody on your team learns anything new.</h2>
+      <div class="steps">
+        <div class="step"><h3>Your team talks</h3><p>In the WhatsApp group they already use. "habitación 12 sin agua caliente", a photo, "I can take it", "done".</p></div>
+        <div class="step"><h3>Nudge keeps the record</h3><p>It reads the conversation as a whole: one ticket per problem however many people mention it, the right person on it, volunteers, progress, photos and completion.</p></div>
+        <div class="step"><h3>You see one place</h3><p>A live board, every room's history, a handover written for you, and a short list of things that need your yes.</p></div>
       </div>
-      <p><a class="btn" href="app.html?role=manager#alongside">Try it on a sample group chat</a></p>
     </div>
   </section>
 
   <section>
     <div class="wrap">
       <span class="eyebrow">What changes on day one</span>
-      <h2>Less running around. Fewer guests waiting.</h2>
+      <h2>Less chasing. Fewer guests waiting.</h2>
       <div class="benefits" id="benefits"></div>
     </div>
   </section>
 
   <section>
     <div class="wrap">
-      <span class="eyebrow">How it works</span>
-      <h2>Three steps, no new app for your team</h2>
-      <div class="steps">
-        <div class="step"><h3>Staff send a message</h3><p>"habitación 305 sin agua caliente". However they'd say it, in their language.</p></div>
-        <div class="step"><h3>HotelDesk makes the job</h3><p>Room, problem and urgency picked out, given to whoever's on shift with the fewest jobs.</p></div>
-        <div class="step"><h3>Nothing gets lost</h3><p>Reminders, the manager hears when a job stalls, and the handover writes itself.</p></div>
+      <span class="eyebrow">What Nudge does, and what it asks you</span>
+      <h2>Routine work is automatic. Judgement stays with you.</h2>
+      <div class="two">
+        <div class="card"><h3>By itself</h3><ul class="plain"><li>Routine tickets from the chat, in six languages</li><li>The right person, and volunteers taking over inside the same team</li><li>Progress, photos matched when it is sure, and completion</li><li>Duplicates folded into one ticket, recurring faults flagged</li><li>Overdue and unassigned jobs, follow-up drafts, the shift handover</li></ul></div>
+        <div class="card"><h3>Only with your approval</h3><ul class="plain"><li>Any message that leaves Turndown, to staff, guests or contractors. You approve the words and send it yourself.</li><li>Deciding between conflicting updates</li><li>Signing off safety-critical repairs. A photo is evidence, not proof.</li></ul>
+          <p class="muted small">Anything Nudge is not sure about is shown to you, never guessed. Silence never closes a job. Every automatic change is in the history and you can correct or reopen it.</p></div>
       </div>
-      <p class="note info" style="margin-top:14px">WhatsApp for staff is coming soon. Today the whole workflow runs in the web app, and every message HotelDesk would send waits in an outbox until a manager approves it.</p>
+    </div>
+  </section>
+
+  <section id="connect">
+    <div class="wrap">
+      <span class="eyebrow">How it connects, plainly</span>
+      <h2>WhatsApp, honestly.</h2>
+      <div class="card warn-card"><ul class="plain">
+        <li>Turndown reads your work group through a <b>linked device</b> (the Bridge, a small program on a computer at your hotel) or a <b>dedicated hotel phone</b>. This is not WhatsApp's official business connection.</li>
+        <li><b>WhatsApp may not allow it</b>, and can limit or ban a number. Use a dedicated hotel number, not a personal one, and tell your team the work chat is read.</li>
+        <li>It reads only the chats you pick, only while the link works. If the link drops, the board tells you at once.</li>
+        <li>Backups that need no WhatsApp: a QR sticker and a no-login report link for staff, importing an exported chat, a paper list or an email, and typing a ticket yourself.</li>
+      </ul></div>
+      <p class="muted small">Status today: the Bridge program and its database side are built and tested, but there is no one-click installer and it has not been run against a real WhatsApp number yet. The hotel phone app is not built.</p>
     </div>
   </section>
 
@@ -92,40 +107,41 @@
     <div class="wrap">
       <span class="eyebrow">Pricing</span>
       <h2>One flat price. Every staff member included.</h2>
-      <p class="muted">USD per month, per property. No per-user fees, no per-room fees, cancel any month.</p>
+      <p class="muted">USD per month, per property. No per-user fees, no per-room fees, cancel any month. Staff never need an account.</p>
       <div class="prices">
         <div class="price">
           <h3>Inn</h3>
           <div class="amt">$79<small> /month</small></div>
-          <ul><li>Up to 30 rooms</li><li>Unlimited staff</li><li>Six staff languages</li><li>Tickets, chasing, handover</li><li>Repeat-fault report</li></ul>
+          <ul><li>Up to 30 rooms</li><li>Unlimited staff in the chat</li><li>Six staff languages</li><li>Live board, rooms, handover</li><li>Recurring-fault warnings</li></ul>
           <a class="btn ghost block" href="signin.html?f=start">Start with Google</a>
         </div>
         <div class="price feat">
           <span class="tag">Most hotels</span>
           <h3>Hotel</h3>
           <div class="amt">$99<small> /month</small></div>
-          <ul><li>31 to 60 rooms</li><li>Everything in Inn</li><li>PMS room status sync: Cloudbeds and Mews (coming soon)</li><li>Manager approvals and audit log</li></ul>
+          <ul><li>31 to 60 rooms</li><li>Everything in Inn</li><li>Approvals and full activity history</li><li>Supervisors and view-only access</li></ul>
           <a class="btn brass block" href="signin.html?f=start">Start with Google</a>
         </div>
         <div class="price">
           <h3>House</h3>
           <div class="amt">$129<small> /month</small></div>
-          <ul><li>61 to 100 rooms</li><li>Everything in Hotel</li><li>Several shifts and departments</li><li>Priority help setting up</li></ul>
+          <ul><li>61 to 100 rooms</li><li>Everything in Hotel</li><li>Several group chats and departments</li><li>Priority help setting up</li></ul>
           <a class="btn ghost block" href="signin.html?f=start">Start with Google</a>
         </div>
       </div>
+      <p class="muted small">Billing is not built yet: nobody is charged during the preview.</p>
 
       <h3 style="margin-top:28px">How that compares</h3>
       <div class="scroll-x">
         <table class="compare">
-          <thead><tr><th></th><th>HotelDesk</th><th>Quore <sup>1</sup></th><th>Group chats + paper</th></tr></thead>
+          <thead><tr><th></th><th>Turndown</th><th>Quore <sup>1</sup></th><th>Group chats + paper</th></tr></thead>
           <tbody>
             <tr><td>Price</td><td>$79 to $129 flat, shown here</td><td>"Average $171/mo", quoted per hotel</td><td>Free</td></tr>
             <tr><td>Contract</td><td>Month to month</td><td>1 year, then monthly</td><td>None</td></tr>
-            <tr><td>Staff users</td><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td></tr>
-            <tr><td>How staff report</td><td>A short message in their own language (6 languages)</td><td>Quore's mobile app</td><td>Any way, but nobody tracks it</td></tr>
-            <tr><td>When a job stalls</td><td>Reminder, then the manager is told</td><td>See their product pages</td><td>Someone has to notice</td></tr>
-            <tr><td>Breadth</td><td>Housekeeping and maintenance only</td><td>Wider: also front desk and management suites</td><td>Whatever you improvise</td></tr>
+            <tr><td>Staff users</td><td>Unlimited, and none of them need an account</td><td>Unlimited</td><td>Unlimited</td></tr>
+            <tr><td>How staff report</td><td>In their WhatsApp group, in their language (6 languages)</td><td>Quore's mobile app</td><td>Any way, but nobody tracks it</td></tr>
+            <tr><td>When a job stalls</td><td>Flagged to the manager, follow-up drafted</td><td>See their product pages</td><td>Someone has to notice</td></tr>
+            <tr><td>Breadth</td><td>Housekeeping and maintenance work</td><td>Wider: also front desk and management suites</td><td>Whatever you improvise</td></tr>
           </tbody>
         </table>
       </div>
@@ -137,7 +153,7 @@
     <div class="wrap">
       <div class="cta">
         <h2>Walk round the demo hotel</h2>
-        <p class="muted">Switch between housekeeper, maintenance, front desk and manager and try every screen. Sign in with Google when you're ready to set up yours.</p>
+        <p class="muted">A made-up 40-room hotel with a busy morning in its group chat, in five languages. See the board, the rooms, the handover and what needs your approval. Sign in with Google when you're ready to set up yours.</p>
         <div class="row" style="justify-content:center">
           <a class="btn google" href="signin.html" id="cta-google"></a>
           <a class="btn ghost" href="app.html">Open the demo</a>
@@ -149,8 +165,8 @@
 
 <footer class="site">
   <div class="wrap">
-    <p><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="app.html">Demo</a></p>
-    <p>© 2026 HotelDesk. Built for independent hotels and B&amp;Bs.</p>
+    <p><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="app.html">Demo</a><a href="install.html">Bridge</a></p>
+    <p>© 2026 Turndown. Built for independent hotels and B&amp;Bs.</p>
   </div>
 </footer>
 <script type="module" src="js/landing.js"></script>

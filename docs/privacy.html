@@ -3,48 +3,64 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Privacy · HotelDesk</title>
+<title>Privacy · Turndown</title>
 <link rel="preload" href="fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="icon.svg">
 </head>
 <body>
-<header class="top"><div class="wrap"><a class="logo" href="index.html">HotelDesk</a><nav><a class="btn small ghost" href="app.html">Demo</a></nav></div></header>
+<header class="top"><div class="wrap"><a class="logo" href="index.html">Turndown</a><nav><a class="btn small ghost" href="app.html">Demo</a></nav></div></header>
 <main class="wrap legal">
 <h1>Privacy notice</h1>
-<p class="muted">Last updated 18 December 2026</p>
-<p>HotelDesk helps hotel teams track housekeeping and maintenance jobs. This notice explains what we collect, why, and what you can ask us to do with it. We aim to follow Canada's PIPEDA and, for guests and staff in Europe, the GDPR.</p>
+<p class="muted">Draft, last updated 19 December 2026. Not yet reviewed by a lawyer.</p>
+<p>Turndown helps a hotel's manager keep track of housekeeping and maintenance work. The team keeps talking in its WhatsApp group; Turndown reads the work chats the hotel connects and keeps a structured record of the jobs that only the manager and the people the manager authorises can see. This notice explains what we collect, why, and what you can ask us to do with it. We aim to follow Canada's PIPEDA and, for people in Europe, the GDPR.</p>
 
 <h2>The demo</h2>
-<p>The demo hotel runs entirely in your browser. Its people, rooms and messages are invented. What you type into the demo is kept in your browser's local storage on your device and is not sent to us. "Start over" or clearing your browser data removes it. The instant example on the home page works the same way.</p>
+<p>The demo hotel runs entirely in your browser. Its people, rooms, messages and photos are invented. What you do in the demo is kept in your browser's local storage on your device and is not sent to us. "Start over" or clearing your browser data removes it. The try-it box on the home page works the same way.</p>
 
-<h2>What we collect when your hotel uses HotelDesk</h2>
+<h2>Staff messages from connected chats</h2>
+<p>When a hotel connects a WhatsApp group, Turndown <b>processes the messages staff write in that group</b>: the text, the sender's name or number, the time, and photos and voice notes sent there. It uses them to create and update jobs, and keeps the original message behind each update so the manager can see exactly what was said.</p>
 <ul>
-  <li><b>Account details</b> from Google sign-in: your name, email address and Google account ID. We do not receive your Google password.</li>
-  <li><b>Your hotel's work data</b>: rooms and their status, jobs, the staff messages that created them, notes, handovers, and who did what and when.</li>
-  <li><b>Staff contact details</b> your managers add, such as a name, role, shift and phone number, so jobs can reach the right person.</li>
-  <li><b>PMS data</b>, if you connect a property-management system: room numbers, housekeeping status and whether a room is occupied. We do not import guest names, payment details or reservation contents.</li>
+  <li>Only the chats the manager chooses are read. Private chats are never read.</li>
+  <li>The hotel must tell its staff that the work chat is read by Turndown. Staff never sign in to Turndown and cannot see the record.</li>
+  <li>Photos are kept as evidence attached to a job. Voice notes cannot be listened to by Turndown yet; they are flagged for a person.</li>
+  <li>Messages that are just chat ("thanks", "good morning") are stored with the conversation but create nothing.</li>
+</ul>
+
+<h2>How the connection works, and its risk</h2>
+<p>Turndown connects to WhatsApp through a linked device (a small program called the Bridge, on a computer at the hotel) or a dedicated hotel phone. This is <b>not WhatsApp's official business connection</b>. WhatsApp's rules may not allow it, and WhatsApp can limit or ban the number used. The WhatsApp login stays on the hotel's own computer, encrypted, and is not uploaded to us. We advise a dedicated hotel number, never a personal one.</p>
+
+<h2>What else we collect</h2>
+<ul>
+  <li><b>Account details</b> of managers and authorised users, from Google sign-in: name, email address and Google account ID. We do not receive your Google password.</li>
+  <li><b>The hotel's work record</b>: rooms and areas, jobs and their history, approvals, handovers, and who did what and when.</li>
+  <li><b>Staff directory</b> entries the manager adds: name, department, shift, language and work phone number, so jobs reach the right person.</li>
+  <li><b>Reports from the staff report link</b> (no login): the name typed, the words, and any photo attached.</li>
 </ul>
 
 <h2>Why we use it</h2>
 <ul>
-  <li>To run the service for your hotel: create, assign and track jobs, draft messages and write handovers.</li>
-  <li>To keep it safe: audit logs of every PMS change and every approved message.</li>
-  <li>To support you when you ask for help.</li>
+  <li>To run the service for the hotel: create, assign and track jobs, flag what needs the manager, draft messages for approval and prepare handovers.</li>
+  <li>To keep an auditable history of every change, automatic or by a person.</li>
+  <li>To help you when you ask.</li>
 </ul>
-<p>We do not sell personal information and do not use it for advertising.</p>
+<p>We do not sell personal information and do not use it for advertising. One hotel never sees another hotel's data.</p>
 
-<h2>Messages</h2>
-<p>Every message HotelDesk prepares for staff or guests is a draft until a person at your hotel approves it. Staff messaging over WhatsApp is not switched on yet; when it is, messages will be carried by our messaging provider and this notice will name them.</p>
+<h2>Messages that leave Turndown</h2>
+<p>Turndown does not send messages by itself. Every message to staff, guests or contractors is a draft until the manager approves the exact words, and the manager then sends it from their own phone.</p>
+
+<h2>Automated understanding</h2>
+<p>Messages are read by ordinary rules first. A small language model may later be used, only for genuinely unclear updates, with a capped number of relevant messages and a monthly limit per hotel. It is switched off today. Anything Turndown is unsure about is shown to the manager, not decided for them.</p>
 
 <h2>Where it is stored and for how long</h2>
-<p>Hotel data will be stored with our database provider in North America, protected so that only members of your hotel can read it. We keep it while your hotel's account is open and delete it within 90 days after the account closes, unless the law requires us to keep something longer.</p>
+<p>The hotel record will be stored with our database provider (Supabase, North America), protected so that only the hotel's authorised users can read it. We keep it while the hotel's account is open and delete it within 90 days after it closes, unless the law requires otherwise.</p>
 
 <h2>Your choices</h2>
-<p>You can ask to see, correct or delete personal information we hold about you. A hotel manager can remove a staff member at any time. Write to us at the address below and we will reply within 30 days.</p>
+<p>Staff and managers can ask to see, correct or delete personal information we hold about them. A manager can remove a staff member or a user at any time and can disconnect a chat in Settings.</p>
 
 <h2>Contact</h2>
-<p>Privacy questions: <a href="mailto:privacy@hoteldesk.app">privacy@hoteldesk.app</a>.</p>
+<p>There is no Turndown privacy address yet because no domain has been chosen. It will be added here before any real hotel is connected.</p>
 </main>
-<footer class="site"><div class="wrap"><p><a href="index.html">Home</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></p><p>© 2026 HotelDesk.</p></div></footer>
+<footer class="site"><div class="wrap"><p><a href="index.html">Home</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></p><p>© 2026 Turndown.</p></div></footer>
 </body>
 </html>

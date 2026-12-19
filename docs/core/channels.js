@@ -3,12 +3,12 @@
 export const CHANNEL_LABELS = {
   whatsapp: 'WhatsApp (linked or exported chat)',
   device: 'Hotel phone (real WhatsApp app)',
-  share: 'Shared to HotelDesk',
+  share: 'Shared to Turndown',
   web: 'Staff web app',
   email: 'Email',
   paper: 'Paper list',
   call: 'Phone calls',
-  typed: 'Typed in HotelDesk',
+  typed: 'Typed in Turndown',
 };
 const HOUR = 3600e3;
 
@@ -46,7 +46,7 @@ export function channelHealth(world, now = new Date(), { quietHours = 4, minUsua
 export function alive(health) { return health.filter((h) => h.status === 'ok' && h.last24h > 0).map((h) => h.channel); }
 export function trouble(health) { return health.filter((h) => h.status === 'down' || h.status === 'quiet'); }
 
-// Links a person taps to send a message BY HAND. HotelDesk never sends these itself.
+// Links a person taps to send a message BY HAND. Turndown never sends these itself.
 export function handSendLinks({ phone, body, email }) {
   const digits = String(phone || '').replace(/\D/g, '');
   const text = encodeURIComponent(body || '');

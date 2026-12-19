@@ -8,7 +8,7 @@ export const SOURCES = {
   paper: 'Paper list or notebook',
   email: 'Email',
   call: 'Phone call note',
-  share: 'Shared to HotelDesk',
+  share: 'Shared to Turndown',
   web: 'Staff web app',
   typed: 'Typed',
 };
@@ -86,7 +86,7 @@ export function readEmail(text, { at = new Date() } = {}) {
 
 const CHATTER = /^(ok|okay|k|thanks|thank you|thx|gracias|merci|obrigad[oa]|danke|grazie|lol|haha+|👍|🙏|yes|no|si|oui|on my way|omw|coming|ok👍)[.!\s]*$/i;
 
-// What would HotelDesk do with this line? No change is made here.
+// What would Turndown do with this line? No change is made here.
 export function understand(items) {
   return items.map((it) => {
     const p = parseMessage(it.text);

@@ -1,6 +1,6 @@
-// Service worker: receives what the phone's Share sheet sends to HotelDesk, and nothing else.
+// Service worker: receives what the phone's Share sheet sends to Turndown, and nothing else.
 // It makes no network calls, caches no pages and sends nothing anywhere.
-const SHARE = 'hd-share-v1';
+const SHARE = 'turndown-share-v1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (event) => {

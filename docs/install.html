@@ -1,22 +1,23 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Install the HotelDesk Bridge</title>
-<meta name="theme-color" content="#1f4e4a"><link rel="stylesheet" href="css/style.css"></head>
-<body class="app"><header class="appbar"><div class="wrap"><a class="logo" href="index.html">HotelDesk</a></div></header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Install the Turndown Bridge</title>
+<meta name="theme-color" content="#1f4e4a"><link rel="icon" href="icon.svg"><link rel="stylesheet" href="css/style.css"></head>
+<body class="report"><header class="appbar"><div class="wrap"><a class="logo" href="index.html">Turndown</a><span class="hotel">Bridge install steps</span></div></header>
 <main class="view wrap">
 <h1>Install the Bridge</h1>
-<p class="muted">The Bridge is a small program on one computer at your hotel that stays on. It holds the WhatsApp connection so your WhatsApp login never leaves the building. It takes about 15 minutes, once.</p>
-<div class="card warn-card"><b>Honest status.</b> The Bridge program is built and tested, but there is no one-click installer yet, and it has not been connected to a real WhatsApp. These steps describe how it will work. Until the installer exists, someone technical (or HotelDesk) needs to do step 2 for you.</div>
+<p class="muted">The Bridge is a small program on one computer at your hotel that stays on. It holds the WhatsApp link so your WhatsApp login never leaves the building, and it lets Nudge read the work chats you choose. It takes about 15 minutes, once.</p>
+<div class="card warn-card"><b>Honest status.</b> The Bridge program is built and tested, but there is no one-click installer yet, and it has not been connected to a real WhatsApp number. These steps describe how it will work. Until the installer exists, someone technical (or the Turndown team) needs to do step 2 for you.</div>
+<div class="card warn-card"><b>Before you start.</b> The Bridge is a linked device, not WhatsApp's official business connection. WhatsApp may not allow it and can limit or ban the number. Use a dedicated hotel number, and tell your team the work chat is read.</div>
 <h2>What you need</h2>
-<div class="card"><ul class="plain"><li>A computer that stays on day and night: an office PC, a small mini PC or a Raspberry Pi. It only needs the internet. No router settings.</li><li>The hotel's own WhatsApp number on a phone, so you can scan one code. Use a dedicated hotel number, not a personal one.</li><li>Be signed in to HotelDesk as the manager.</li></ul></div>
+<div class="card"><ul class="plain"><li>A computer that stays on day and night: an office PC, a small mini PC or a Raspberry Pi. It only needs the internet. No router settings.</li><li>The hotel's own WhatsApp number on a phone, so you can scan one code.</li><li>To be signed in to Turndown as the manager.</li></ul></div>
 <h2>Steps</h2>
 <div class="card"><ol style="margin:0;padding-left:20px">
-<li style="margin-bottom:10px"><b>Get a code.</b> In HotelDesk open More, then Network, then "Show code". It works once, for 10 minutes.</li>
+<li style="margin-bottom:10px"><b>Get a code.</b> In Turndown open Settings, then Group-chat connections, then "Show code". It works once, for 10 minutes.</li>
 <li style="margin-bottom:10px"><b>Install the Bridge</b> on the always-on computer (installer: not built yet).</li>
 <li style="margin-bottom:10px"><b>Type the code</b> when the Bridge asks. It links to your hotel only.</li>
 <li style="margin-bottom:10px"><b>Scan the WhatsApp code.</b> On that computer a page opens at <code>localhost:8788</code>. On the hotel phone open WhatsApp, Settings, Linked devices, Link a device, and scan.</li>
-<li style="margin-bottom:10px"><b>Choose the chats</b> HotelDesk may read (housekeeping group, maintenance group). Nothing else is read.</li>
-<li><b>Done.</b> Network shows the Bridge as Online. Sending stays off until you switch it on.</li></ol></div>
+<li style="margin-bottom:10px"><b>Choose the chats</b> Nudge may read (your team group, housekeeping group). Nothing else is read.</li>
+<li><b>Done.</b> Settings shows the connection as Working. Turndown sends nothing: messages you approve are sent by you.</li></ol></div>
 <h2>If something goes wrong</h2>
-<div class="card"><ul class="plain"><li>The Network screen shows Offline if the computer is off or has no internet. Jobs still come in from the staff web app and shared messages.</li><li>If WhatsApp unlinks the device, the Bridge says so and waits for a new scan. It never retries in a loop.</li><li>You or HotelDesk can Pause the Bridge any time. To remove it: unlink HotelDesk in WhatsApp (Settings, Linked devices) and delete the Bridge folder.</li></ul></div>
-<p><a class="btn" href="app.html?role=manager#network">Back to Network</a></p>
+<div class="card"><ul class="plain"><li>The Live Board warns you if updates stop arriving (computer off, no internet, or WhatsApp ended the link). Staff can use the report link or QR sticker meanwhile.</li><li>If WhatsApp unlinks the device, the Bridge says so and waits for a new scan. It never retries in a loop.</li><li>You can Pause the connection any time in Settings. To remove it: unlink Turndown in WhatsApp (Settings, Linked devices) and delete the Bridge folder.</li></ul></div>
+<p><a class="btn" href="app.html#settings/connections">Back to Settings</a></p>
 </main></body></html>

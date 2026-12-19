@@ -3,6 +3,8 @@
 import { CATEGORY_LABELS } from './parse.js';
 import { ACTIVE_STATES, sortTickets } from './tickets.js';
 import { repeatFaults } from './faults.js';
+import { locationLabel } from './locations.js';
+import { dueAt } from './monitor.js';
 
 function hhmm(d) {
   const x = new Date(d);
@@ -98,5 +100,46 @@ export function writeHandover(tickets, opts = {}) {
     L.push('');
     L.push('Quiet shift: nothing open, nothing new.');
   }
+  return { structured, text: L.join('\n') };
+}
+
+// ---- Turndown handover: built from the structured tickets (never from the chat), before each shift change.
+// Three parts: completed, still outstanding, needs management attention. The manager reviews, edits and approves
+// sharing; sharing makes a draft that the manager sends by hand.
+
+const ATTENTION_WORDS = { safety_signoff: 'safety sign-off', conflict: 'conflicting updates', uncertain: 'unclear update', suggestion: 'suggestion to confirm', unassigned: 'nobody assigned', overdue: 'overdue', escalation: 'escalated', external_message: 'message to approve', connection: 'chat connection' };
+
+export function prepareHandover(s, { from, to, shiftName = 'Shift', nextShiftName = 'next shift', now = to } = {}) {
+  const name = (id) => (s.staff.find((x) => x.id === id) || {}).name || 'nobody yet';
+  const inRange2 = (d) => d && new Date(d) >= new Date(from) && new Date(d) < new Date(to);
+  const completed = s.tickets.filter((t) => ['done', 'verified'].includes(t.state) && inRange2(t.doneAt)).sort((a, b) => a.doneAt.localeCompare(b.doneAt));
+  const outstanding = sortTickets(s.tickets.filter((t) => ACTIVE_STATES.has(t.state)));
+  const open = s.attention.filter((a) => a.status === 'open' && a.type !== 'external_message');
+  const waiting = s.tickets.filter((t) => t.state === 'done' && !open.some((a) => a.ticketId === t.id));
+  const row = (t) => ({ id: t.id, title: t.title, where: locationLabel(t.location, s.areas), state: t.state, who: name(t.assignee), priority: t.priority, due: t.deadline || null, overdue: ACTIVE_STATES.has(t.state) && dueAt(t, s.policy) < new Date(now), recurring: !!t.recurring, safety: !!t.safety });
+  const structured = {
+    hotel: s.name, shiftName, from: new Date(from).toISOString(), to: new Date(to).toISOString(),
+    completed: completed.map(row),
+    outstanding: outstanding.map(row),
+    attention: [
+      ...open.map((a) => ({ id: a.id, ticketId: a.ticketId || null, type: a.type, label: ATTENTION_WORDS[a.type] || a.type, title: a.title })),
+      ...waiting.map((t) => ({ id: 'w' + t.id, ticketId: t.id, type: 'signoff', label: 'completed, waiting for sign-off', title: t.title })),
+    ],
+  };
+  const L = [];
+  L.push(`${s.name}: ${shiftName} handover to the ${nextShiftName}`);
+  L.push(`${completed.length} completed, ${outstanding.length} outstanding, ${structured.attention.length} for management.`);
+  L.push('');
+  L.push('COMPLETED');
+  if (!completed.length) L.push('- nothing completed this shift');
+  for (const t of completed) L.push(`- ${t.title} (${name(t.assignee)}${t.state === 'verified' ? ', signed off' : ', not signed off yet'})`);
+  L.push('');
+  L.push('OUTSTANDING');
+  if (!outstanding.length) L.push('- nothing open');
+  for (const r of structured.outstanding) L.push(`- ${r.priority === 'urgent' ? '[URGENT] ' : r.priority === 'high' ? '[high] ' : ''}${r.title}: ${r.state.replace('_', ' ')}, ${r.who}${r.overdue ? ', OVERDUE' : ''}${r.recurring ? ', keeps coming back' : ''}`);
+  L.push('');
+  L.push('NEEDS MANAGEMENT ATTENTION');
+  if (!structured.attention.length) L.push('- nothing');
+  for (const a of structured.attention) L.push(`- ${a.label}: ${a.title}`);
   return { structured, text: L.join('\n') };
 }
