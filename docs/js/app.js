@@ -47,7 +47,7 @@ function drawChrome(route) {
   $('#rolepick').innerHTML = `${avatar(p)}<span>${esc(firstName(p))} · ${ROLE_INFO[role()].label}</span>`;
   const drafts = W.messages.filter((m) => m.state === 'draft' && canApprove(m, role())).length;
   const mine = W.tickets.filter((t) => t.assignee === p.id && ACTIVE_STATES.has(t.state)).length;
-  const tabRoute = ['handover', 'faults', 'alongside', 'whatsapp', 'channels', 'phone'].includes(route) ? 'more' : route;
+  const tabRoute = ['handover', 'faults', 'alongside', 'whatsapp', 'channels', 'phone', 'network'].includes(route) ? 'more' : route;
   $('#tabbar').innerHTML = TABS.map(([r, label, ic]) => {
     const n = r === 'outbox' ? drafts : r === 'tickets' && ['housekeeper', 'maintenance'].includes(role()) ? mine : 0;
     return `<a href="#${r}" class="${tabRoute === r ? 'on' : ''}" ${tabRoute === r ? 'aria-current="page"' : ''}>${icon(ic)}${label}${n ? `<span class="dot">${n}</span>` : ''}</a>`;
@@ -293,6 +293,7 @@ function viewMore() {
     <div class="menu">
       <a href="#alongside">${icon('share')}<div><b>Alongside: read what you already use</b><span>WhatsApp group, paper list, email, call notes</span></div></a>
       <a href="#channels">${icon('shield')}<div><b>Routes in</b><span>Staff web app, share, WhatsApp, and whether each works</span></div></a>
+      <a href="#network">${icon('shield')}<div><b>Network: the hotel's Bridge</b><span>Runs on your own computer. See it online, pause it</span></div></a>
       <a href="#phone">${icon('lock')}<div><b>Hotel phone</b><span>A dedicated phone runs the real WhatsApp app for you</span></div></a>
       <a href="#whatsapp">${icon('share')}<div><b>Connect your hotel's WhatsApp</b><span>Link it like WhatsApp Web. Read-only to start.</span></div></a>
       <a href="#handover">${icon('handover')}<div><b>Shift handover</b><span>Written from the jobs of the shift</span></div></a>
@@ -527,7 +528,39 @@ function viewPhone() {
     <div class="card"><p style="margin:0">HotelDesk never depends on one origin. If the phone, a linked connection or WhatsApp itself stops, jobs still come from the <a href="#channels">staff web app, shared messages, email, paper and calls</a>.</p></div>`;
 }
 
-const VIEWS = { phone: viewPhone, channels: viewChannels, whatsapp: viewWhatsapp, alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
+// ---------------------------------------------------------------- Network (the Bridge on the hotel's own machine)
+const NET0 = () => {
+  const m = (min) => new Date(Date.now() - min * 60000).toISOString();
+  return [
+    { id: 'b1', hotel: 'The Harbour Inn (this demo hotel)', name: 'Office PC', version: '0.1.0', seen: m(0.4), wa: 'ok', paused: false, send: false, battery: null },
+    { id: 'b2', hotel: 'Lakeview B&B', name: 'Raspberry Pi', version: '0.1.0', seen: m(0.9), wa: 'ok', paused: false, send: true, battery: null },
+    { id: 'b3', hotel: 'Pine Court Motel', name: 'Front desk mini PC', version: '0.0.9', seen: m(1.5), wa: 'needs_scan', paused: false, send: false, battery: null },
+    { id: 'b4', hotel: 'Cedar Hotel', name: 'Back office PC', version: '0.1.0', seen: m(190), wa: 'ok', paused: false, send: false, battery: null },
+  ];
+};
+function viewNetwork() {
+  W.network = W.network || NET0();
+  const admin = ui.netAdmin;
+  const list = admin ? W.network : W.network.slice(0, 1);
+  const state = (b) => { const age = (Date.now() - new Date(b.seen)) / 60000; if (b.paused) return ['high', 'Paused']; if (age > 3) return ['urgent', 'Offline']; if (b.wa !== 'ok') return ['high', 'WhatsApp needs you']; return ['clean', 'Online']; };
+  const waText = { ok: 'WhatsApp connected', needs_scan: 'Waiting for the WhatsApp QR scan', logged_out: 'WhatsApp unlinked' };
+  return `<h1>Network</h1>
+    <p class="muted">A small program called the Bridge runs on a computer at the hotel that stays on. It keeps the WhatsApp connection there, so the WhatsApp login never leaves your building, and it only ever calls out to HotelDesk. No router setup, no open ports.</p>
+    <div class="card warn-card"><b>Preview.</b> The Bridge program is built and tested, and the database behind it is live, but there is no one-click installer yet and no real hotel is connected. Everything below is invented demo data.</div>
+    <div class="chips" style="margin:12px 0"><button class="chip ${admin ? '' : 'on'}" data-netview="hotel">My hotel</button><button class="chip ${admin ? 'on' : ''}" data-netview="admin">All hotels (network owner)</button></div>
+    ${list.map((b) => { const st = state(b); return `<div class="card" style="margin-top:8px">
+      <div class="spread"><div>${admin ? `<b>${esc(b.hotel)}</b><br>` : ''}<b${admin ? ' style="font-weight:500"' : ''}>${esc(b.name)}</b><br><small>${ago(b.seen)} · version ${esc(b.version)}${b.version !== '0.1.0' ? ' (update waiting)' : ''}</small><br><small>${esc(waText[b.wa] || b.wa)} · sending ${b.send ? 'on, with approval' : 'off'}</small></div><span class="badge ${st[0]}">${st[1]}</span></div>
+      <div class="row" style="margin-top:10px"><button class="btn small ${b.paused ? '' : 'ghost'}" data-netpause="${b.id}">${b.paused ? 'Resume' : 'Pause'}</button>${admin && b.version !== '0.1.0' ? `<button class="btn small ghost" data-netupdate="${b.id}">Send update</button>` : ''}</div></div>`; }).join('')}
+    ${admin ? '<p class="note info" style="margin-top:12px">A bridge that stops checking in for 3 minutes is marked Offline and an alert is recorded. Pausing stops it reading and sending immediately.</p>' : `
+    <h2>Add this hotel's Bridge</h2>
+    <div class="card"><p style="margin:0 0 10px">Signed in as the manager, you get a one-time code that works for 10 minutes. You type it into the Bridge once.</p>
+      <div class="pairbox"><small>Example code</small><b>${ui.netCode || '------'}</b></div>
+      <div class="row" style="margin-top:10px"><button class="btn small" id="net-code">Show an example code</button><a class="btn small ghost" href="install.html">Install steps</a></div></div>`}
+    <h2>What stays where</h2>
+    <div class="card"><ul class="plain"><li><b>On your computer only:</b> the WhatsApp login (it is encrypted there and never uploaded) and the QR scan page.</li><li><b>Sent to HotelDesk:</b> the text of the work chats you chose, so it can make jobs.</li><li><b>Never:</b> other chats, your contacts, or anything you did not tick.</li><li><b>Sending:</b> off until you switch it on, and then only messages you approved.</li></ul></div>`;
+}
+
+const VIEWS = { network: viewNetwork, phone: viewPhone, channels: viewChannels, whatsapp: viewWhatsapp, alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
 
 function render() {
   const route = (location.hash.slice(1) || 'home').split('?')[0];
@@ -597,6 +630,10 @@ view.addEventListener('click', async (e) => {
   const t = e.target;
   const q = (sel) => t.closest(sel);
   let b;
+  if ((b = q('[data-netview]'))) { ui.netAdmin = b.dataset.netview === 'admin'; return render(); }
+  if ((b = q('[data-netpause]'))) { const x = W.network.find((n) => n.id === b.dataset.netpause); x.paused = !x.paused; toast(x.paused ? 'Paused. It reads and sends nothing.' : 'Resumed.'); commit(); return; }
+  if ((b = q('[data-netupdate]'))) { const x = W.network.find((n) => n.id === b.dataset.netupdate); x.version = '0.1.0'; toast('Update sent. The Bridge checks the signature before it installs.'); commit(); return; }
+  if (q('#net-code')) { ui.netCode = Array.from(crypto.getRandomValues(new Uint8Array(5))).map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase(); return render(); }
   if (q('#sim-wa')) {
     const down = W.channelFlags?.whatsapp === 'down';
     W.channelFlags = { ...(W.channelFlags || {}), whatsapp: down ? 'ok' : 'down' };
