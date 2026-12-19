@@ -47,7 +47,7 @@ function drawChrome(route) {
   $('#rolepick').innerHTML = `${avatar(p)}<span>${esc(firstName(p))} · ${ROLE_INFO[role()].label}</span>`;
   const drafts = W.messages.filter((m) => m.state === 'draft' && canApprove(m, role())).length;
   const mine = W.tickets.filter((t) => t.assignee === p.id && ACTIVE_STATES.has(t.state)).length;
-  const tabRoute = ['handover', 'faults', 'alongside', 'whatsapp', 'channels'].includes(route) ? 'more' : route;
+  const tabRoute = ['handover', 'faults', 'alongside', 'whatsapp', 'channels', 'phone'].includes(route) ? 'more' : route;
   $('#tabbar').innerHTML = TABS.map(([r, label, ic]) => {
     const n = r === 'outbox' ? drafts : r === 'tickets' && ['housekeeper', 'maintenance'].includes(role()) ? mine : 0;
     return `<a href="#${r}" class="${tabRoute === r ? 'on' : ''}" ${tabRoute === r ? 'aria-current="page"' : ''}>${icon(ic)}${label}${n ? `<span class="dot">${n}</span>` : ''}</a>`;
@@ -293,6 +293,7 @@ function viewMore() {
     <div class="menu">
       <a href="#alongside">${icon('share')}<div><b>Alongside: read what you already use</b><span>WhatsApp group, paper list, email, call notes</span></div></a>
       <a href="#channels">${icon('shield')}<div><b>Routes in</b><span>Staff web app, share, WhatsApp, and whether each works</span></div></a>
+      <a href="#phone">${icon('lock')}<div><b>Hotel phone</b><span>A dedicated phone runs the real WhatsApp app for you</span></div></a>
       <a href="#whatsapp">${icon('share')}<div><b>Connect your hotel's WhatsApp</b><span>Link it like WhatsApp Web. Read-only to start.</span></div></a>
       <a href="#handover">${icon('handover')}<div><b>Shift handover</b><span>Written from the jobs of the shift</span></div></a>
       <a href="#faults">${icon('repeat')}<div><b>Repeat faults</b><span>Rooms with the same trouble again</span></div></a>
@@ -499,7 +500,34 @@ function viewWhatsapp() {
     <p class="muted">Keep using the WhatsApp your team already uses. HotelDesk joins it as a linked device and reads the work chats you choose.</p>${body}`;
 }
 
-const VIEWS = { channels: viewChannels, whatsapp: viewWhatsapp, alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
+// ---------------------------------------------------------------- Hotel phone (real WhatsApp app on a dedicated Android phone)
+function viewPhone() {
+  return `<h1>Hotel phone</h1>
+    <p class="muted">A cheap Android phone that stays at the hotel and keeps the real WhatsApp app logged in. A small HotelDesk app on it reads the work chats and, only for messages you approved, types and sends them through WhatsApp itself, at human speed.</p>
+    <div class="card warn-card"><b>Preview of a feature in progress.</b> The phone app is not built yet. This screen shows how it will work. The server side that receives its reads and hands it approved messages is built and tested.</div>
+    <h2>How it works</h2>
+    <div class="card"><ol style="margin:0;padding-left:20px">
+      <li>Use a dedicated Android phone with its own SIM or Wi-Fi, and its own WhatsApp number. About $120 to $200 once.</li>
+      <li>Install the HotelDesk phone app (outside the Play Store, so you allow it once).</li>
+      <li>Type the pairing code from this screen into the phone. It pairs to your hotel only.</li>
+      <li>Choose which chats it may read. Nothing else is looked at.</li>
+    </ol>
+      <div class="pairbox"><small>Example pairing code</small><b>7F3A91C2</b><small>Real codes work once and expire in 10 minutes.</small></div></div>
+    <h2>What it can and cannot do</h2>
+    <div class="card"><ul class="plain">
+      <li><b>Reads</b> the full text of chosen chats, and picks up voice notes and photos for a person to hear or see. Turning voice into text is not built yet.</li>
+      <li><b>Sends</b> only a message a manager approved, to someone who already writes to this number, a few at a time, never at night.</li>
+      <li><b>Is honest:</b> WhatsApp sees its own app being used on a normal phone. It still is automation, and WhatsApp's rules may not like that, so use a dedicated number.</li>
+      <li><b>Can break</b> when WhatsApp redesigns a screen. When that happens the phone says so, the Routes screen shows it, and the other routes carry on.</li>
+      <li><b>Needs</b> the phone on, charged and online. You see its battery and last-seen time here.</li>
+    </ul></div>
+    <h2>Example status</h2>
+    <div class="card"><div class="spread"><div><b>Front desk phone</b><br><small>Last seen 40 seconds ago · battery 82% · WhatsApp signed in</small></div><span class="badge clean">Example</span></div></div>
+    <h2>One of several routes</h2>
+    <div class="card"><p style="margin:0">HotelDesk never depends on one origin. If the phone, a linked connection or WhatsApp itself stops, jobs still come from the <a href="#channels">staff web app, shared messages, email, paper and calls</a>.</p></div>`;
+}
+
+const VIEWS = { phone: viewPhone, channels: viewChannels, whatsapp: viewWhatsapp, alongside: viewAlongside, home: viewHome, tickets: viewTickets, rooms: viewRooms, outbox: viewOutbox, more: viewMore, handover: viewHandover, faults: viewFaults };
 
 function render() {
   const route = (location.hash.slice(1) || 'home').split('?')[0];

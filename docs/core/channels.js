@@ -2,6 +2,7 @@
 // so the board must keep working from the other inputs and tell the manager, calmly, when one goes quiet.
 export const CHANNEL_LABELS = {
   whatsapp: 'WhatsApp (linked or exported chat)',
+  device: 'Hotel phone (real WhatsApp app)',
   share: 'Shared to HotelDesk',
   web: 'Staff web app',
   email: 'Email',

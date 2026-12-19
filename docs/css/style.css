@@ -321,3 +321,5 @@ ul.plain { margin: 0; padding-left: 18px; } ul.plain li { margin: 6px 0; }
 .handsend { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .bigbtn { width: 100%; min-height: 84px; border: 0; border-radius: 22px; background: var(--brass); color: #fff; font: 700 22px var(--sans); box-shadow: var(--shadow); }
 .bigbtn:active { transform: translateY(1px); }
+.pairbox { margin-top: 14px; text-align: center; background: var(--teal-soft); border-radius: 12px; padding: 12px; }
+.pairbox b { display: block; font: 700 28px var(--sans); letter-spacing: .15em; color: var(--teal); }
