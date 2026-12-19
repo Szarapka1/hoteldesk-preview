@@ -256,7 +256,7 @@ export async function settingsClick(e) {
       }
       case 'revoke': { const u = s.users.find((x) => x.id === el.dataset.id); s.users = revoke(s.users, me(), el.dataset.id, s.hotelId); audit('access_removed', u?.name || ''); toast('Access removed'); return commit(); }
       case 'actf': ui.actFilter = el.dataset.f; return ctx.render();
-      case 'signout': sessionStorage.removeItem('turndown-user'); toast('Signed out'); return ctx.render();
+      case 'signout': sessionStorage.removeItem("turndown-user"); sessionStorage.removeItem("turndown-session"); toast('Signed out'); return ctx.render();
       case 'reset': ctx.S = store.reset(); toast('The demo hotel is back to the start'); return;
       case 'copy-invite': toast('Demo: there is no real staff chat, so there is no invite link to copy. A real hotel copies its own WhatsApp invite link here.'); return;
       case 'copy-email': try { await navigator.clipboard.writeText(s.chatEmail || ''); toast('Copied. Demo address: email-in is not built yet'); } catch { toast(s.chatEmail || ''); } return;

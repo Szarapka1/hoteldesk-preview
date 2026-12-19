@@ -23,13 +23,28 @@ function decodeJwt(token) {
   return JSON.parse(decodeURIComponent(escape(atob(part))));
 }
 
-// Called by Google Identity Services with an ID token. The token still has to be
-// verified on a server before it is trusted; that server is not built yet, so the
-// session only carries the name and email for display.
-function onCredential(resp) {
-  const p = decodeJwt(resp.credential);
-  sessionStorage.setItem('turndown-user', JSON.stringify({ name: p.name, email: p.email }));
-  location.href = 'app.html#board';
+// Called by Google Identity Services with an ID token. Supabase verifies the token
+// (signature, audience, expiry) and returns a real session; if it refuses, we do not sign in.
+const SB = 'https://ogenesavpelhekalfoqi.supabase.co';
+const KEY = 'sb_publishable_DLYwF9zHvIcQt-LljZVG0Q_s9gamqgM';
+async function onCredential(resp) {
+  const msg = document.getElementById('pending');
+  try {
+    const r = await fetch(`${SB}/auth/v1/token?grant_type=id_token`, {
+      method: 'POST',
+      headers: { apikey: KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'google', id_token: resp.credential }),
+    });
+    const j = await r.json();
+    if (!r.ok || !j.access_token) throw new Error(j.msg || j.error_description || 'refused');
+    const m = (j.user && j.user.user_metadata) || {};
+    const p = decodeJwt(resp.credential);
+    sessionStorage.setItem('turndown-user', JSON.stringify({ name: m.name || p.name, email: (j.user && j.user.email) || p.email, verified: true }));
+    sessionStorage.setItem('turndown-session', JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: j.expires_at, user_id: j.user && j.user.id }));
+    location.href = 'app.html#board';
+  } catch (e) {
+    if (msg) { msg.hidden = false; msg.textContent = 'Sign-in could not be verified (' + e.message + '). Please try again.'; }
+  }
 }
 
 function fallbackButton() {
