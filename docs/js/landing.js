@@ -1,9 +1,9 @@
 // Landing page: the instant, no-sign-in try-out runs the real Turndown engine on a tiny throwaway hotel.
-import { icon, logoMark, googleG } from './icons.js?v=18';
-import { heroIllustration, scribble } from './art.js?v=18';
-import { createHotel, ingest, openAttention } from '../core/conversation.js?v=18';
-import { demoStaff, demoRooms, RIVERSIDE_AREAS } from '../core/demo.js?v=18';
-import { locationLabel, DEPARTMENTS } from '../core/locations.js?v=18';
+import { icon, logoMark, googleG } from './icons.js?v=19';
+import { heroIllustration, scribble } from './art.js?v=19';
+import { createHotel, ingest, openAttention } from '../core/conversation.js?v=19';
+import { demoStaff, demoRooms, RIVERSIDE_AREAS } from '../core/demo.js?v=19';
+import { locationLabel, DEPARTMENTS } from '../core/locations.js?v=19';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LANG = { en: 'English', es: 'Spanish', fr: 'French', pt: 'Portuguese', de: 'German', it: 'Italian' };

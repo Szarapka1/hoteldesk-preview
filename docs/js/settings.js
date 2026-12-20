@@ -3,19 +3,19 @@
 // staff, rooms and areas through apply_changes (js/data.js); access through set_access; the WhatsApp Bridge through
 // bridge_create_pairing / network_bridges / bridge_control; the report link through my_report_link.
 // Supervisors and view-only people see only their account and help: settings are the owner's and managers'.
-import { icon } from './icons.js?v=18';
-import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=18';
-import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=18';
-import * as data from './data.js?v=18';
-import { clearAuth } from './session.js?v=18';
-import { rpc, select } from './hotel.js?v=18';
-import { qrSvg } from './qr.js?v=18';
-import { sameDay, shortDate, zoneLabel } from './time.js?v=18';
-import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=18';
-import { APP_ROLES, grant, revoke } from '../core/access.js?v=18';
-import { monitor } from '../core/monitor.js?v=18';
-import { connectionStatus } from '../core/channels.js?v=18';
-import { COMMON_AREAS } from '../core/locations.js?v=18';
+import { icon } from './icons.js?v=19';
+import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=19';
+import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=19';
+import * as data from './data.js?v=19';
+import { clearAuth } from './session.js?v=19';
+import { rpc, select } from './hotel.js?v=19';
+import { qrSvg } from './qr.js?v=19';
+import { sameDay, shortDate, zoneLabel } from './time.js?v=19';
+import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=19';
+import { APP_ROLES, grant, revoke } from '../core/access.js?v=19';
+import { monitor } from '../core/monitor.js?v=19';
+import { connectionStatus } from '../core/channels.js?v=19';
+import { COMMON_AREAS } from '../core/locations.js?v=19';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -24,8 +24,6 @@ const real = () => !!ctx.S && !ctx.S.demo;
 const act = (label, fn) => data.act(label, fn);
 const pushAudit = (s, by, action, detail, at = new Date()) => s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: new Date(at).toISOString(), actor: by, auto: false, action, ticketId: null, messageId: null, detail });
 
-// The demo's next bill: the first of next month, from the demo clock.
-function nextBill() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 1).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); }
 const staffDept = (d) => DEPARTMENTS[d]?.label || d;
 const toggle = (attr, on, label, { disabled = false, hint = '' } = {}) => `<label class="switch"><input type="checkbox" role="switch" ${attr} ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span><b>${esc(label)}</b>${hint ? `<br><small class="muted">${hint}</small>` : ''}</span></label>`;
 const tone = (st) => (st.tone === 'ok' ? 'sage' : st.tone === 'warn' ? 'peach' : 'bad');
@@ -35,6 +33,15 @@ function reportLink() {
   if (!real()) return new URL('report.html', location.href).href;
   return ctx.reportToken ? new URL(`report.html?h=${encodeURIComponent(ctx.reportToken)}`, location.href).href : null;
 }
+// The sign-in page, for someone the owner or a manager gave access to (Safety & audit, Give access): after Google
+// sign-in, accept_invites turns the invitation for their email into membership and the hotel opens.
+function signinLink() {
+  const u = new URL('signin.html', location.href);
+  u.searchParams.set('f', 'invite');
+  if (real() && S().name) u.searchParams.set('hotel', S().name);
+  return u.href;
+}
+const signinLinkBox = () => `<p class="small copy-src" style="margin:8px 0 0"><span data-copy-text>${esc(signinLink())}</span></p><div class="row" style="margin-top:6px"><button class="btn small ghost" type="button" data-sact="copy-signin">${icon('link')} Copy sign-in link</button></div>`;
 const stickerHref = () => (real() ? `sticker.html?h=${encodeURIComponent(ctx.reportToken || '')}` : 'sticker.html');
 async function loadReportToken() {
   if (!real() || ctx.reportToken || ctx.reportTokenAsked) return;
@@ -188,9 +195,9 @@ const PAGES = {
       ${list.length ? `<ul class="history act">${list.map((e) => { const t = e.ticketId ? s.tickets.find((x) => x.id === e.ticketId) : null; return `<li><span class="when">${sameDay(e.at) ? hhmm(e.at) : `${shortDate(e.at)} ${hhmm(e.at)}`}</span><div><b>${esc(e.action.replace(/_/g, ' '))}</b> · ${e.auto ? '<span class="badge auto">Nudge</span>' : esc(actorName(e.actor))}<br><small>${t ? `<button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(t.title)}</button>` : esc(e.detail)}</small></div></li>`; }).join('')}</ul>` : '<p class="muted">Nothing yet.</p>'}`;
   },
   subscription: () => {
+    // No price is set and billing is not built: say exactly that, and nothing that looks like a bill.
     const n = S().rooms.length || ctx.hotel?.rooms || 0;
-    const plan = n <= 30 ? ['Inn', 79] : n <= 60 ? ['Hotel', 99] : ['House', 129];
-    return `<div class="card"><h3>${plan[0]} plan: $${plan[1]} a month</h3><p>For ${n} rooms. Flat price per property, every staff member included, month to month.</p><p class="note info" style="margin:0"><span class="pill soon">Coming soon</span> Billing. Nothing is charged and no card is asked for until it is.</p><a class="btn small ghost" href="index.html#pricing" style="margin-top:10px">See pricing</a></div>`;
+    return `<div class="card" data-plan><h3>Plan: free during the preview</h3><p style="margin:0 0 8px"><b>Price not set. Billing is not built yet.</b></p><p class="muted small" style="margin:0">Nothing is charged and no card is asked for.${n ? ` ${S().demo ? 'The demo hotel has' : 'Your hotel has'} ${n} room${n === 1 ? '' : 's'}.` : ''}</p></div>`;
   },
   support: () => `<div class="card"><p>Turndown is in preview. ${S().demo ? 'In the demo hotel the support line reads support@turndown.demo, a made-up address: nothing written there is read, because no domain has been chosen.' : 'There is no support address yet (no domain has been chosen).'}</p><ul class="plain"><li><a href="index.html">How Turndown works</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li><li><a href="terms.html">Terms (draft)</a></li><li><a href="install.html">Bridge install steps</a></li></ul></div>`,
   account: () => {
@@ -251,7 +258,7 @@ function demoPermissions() {
     </tbody></table></div>
     <h2>Give someone access</h2><div class="card form-grid"><label>Name<input type="text" id="nu-name"></label><label>Google email<input type="text" id="nu-email" inputmode="email"></label>
       <label>Access<select id="nu-role">${Object.entries(APP_ROLES).filter(([k]) => k !== 'owner').map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label><button class="btn small" data-sact="grant">Give access</button>
-      <p class="muted small">Demo: adds them to this list only. No invitation is sent.</p></div>
+      <p class="muted small">Demo: adds them to this list only. No invitation is sent. A real hotel's people sign in here:</p>${signinLinkBox()}</div>
     <p class="muted small">Owner: ${esc(owner.name)}. Manager: manage and approve. Supervisor: manage their departments. View only: read the board.</p>`;
 }
 const deptChecks = () => `<fieldset class="chips" style="border:0;padding:0;margin:10px 0 0"><legend class="small">Departments (for a supervisor)</legend>${Object.entries(DEPARTMENTS).filter(([k]) => k !== 'management').map(([k, v]) => `<label class="chip"><input type="checkbox" class="sr" data-nudept="${k}">${esc(v.label)}</label>`).join('')}</fieldset>`;
@@ -260,9 +267,11 @@ function realPermissions() {
   const mine = me();
   if (ctx.invites === undefined) loadInvites();
   const roleSel = (u) => `<select data-mrole="${esc(u.email)}" aria-label="Access for ${esc(u.name)}">${Object.entries(APP_ROLES).filter(([k]) => k !== 'owner').map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select>`;
+  // members.email is filled by create_hotel and accept_invites; for yourself, the Google email you signed in with.
+  const emailOf = (u) => u.email || (u.id === mine.id ? signedInUser()?.email || '' : '');
   const row = (u) => {
     const fixed = u.role === 'owner' || u.id === mine.id || !u.email;
-    return `<tr><td><b>${esc(u.name)}</b>${u.id === mine.id ? ' <small class="muted">(you)</small>' : ''}<br><small class="muted">${esc(u.email || 'no email on record')}</small></td><td>${fixed ? esc(APP_ROLES[u.role]?.label || u.role) : roleSel(u)}${u.role === 'supervisor' && u.departments?.length ? `<br><small class="muted">${u.departments.map(staffDept).join(', ')}</small>` : ''}</td><td>${fixed ? '' : `<button class="btn small ghost" data-sact="m-remove" data-email="${esc(u.email)}">Remove</button>`}</td></tr>`;
+    return `<tr><td><b>${esc(u.name)}</b>${u.id === mine.id ? ' <small class="muted">(you)</small>' : ''}<br><small class="muted" data-member-email>${esc(emailOf(u) || 'email not on record')}</small></td><td>${fixed ? esc(APP_ROLES[u.role]?.label || u.role) : roleSel(u)}${u.role === 'supervisor' && u.departments?.length ? `<br><small class="muted">${u.departments.map(staffDept).join(', ')}</small>` : ''}</td><td>${fixed ? '' : `<button class="btn small ghost" data-sact="m-remove" data-email="${esc(u.email)}">Remove</button>`}</td></tr>`;
   };
   const inv = ctx.invites || [];
   return `<div class="card"><p style="margin:0">Only the people below see ${esc(s.name)}. Staff in the group chat are <b>not</b> users: they never sign in and never see the record. One hotel never sees another's data.</p></div>
@@ -272,7 +281,7 @@ function realPermissions() {
       <label>Access<select id="nu-role">${Object.entries(APP_ROLES).filter(([k]) => k !== 'owner').map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label></div>
       ${deptChecks()}
       <div class="row" style="margin-top:10px"><button class="btn small" data-sact="grant-real">Give access</button></div>
-      <p class="muted small" style="margin:8px 0 0">Turndown sends no email: tell them yourself. When they sign in with Google using this address, they see ${esc(s.name)} with this access.</p></div>
+      <p class="muted small" style="margin:8px 0 0">Turndown sends no email: tell them yourself. When they sign in with Google using this address, they see ${esc(s.name)} with this access. Send them this sign-in link:</p>${signinLinkBox()}</div>
     <p class="muted small">Owner: everything. Manager: manage, approve and change settings. Supervisor: manage their departments' jobs. View only: read the board.</p>`;
 }
 
@@ -346,13 +355,26 @@ async function setAccess(email, role, departments = []) {
 
 async function copyText(text, done) {
   try { await navigator.clipboard.writeText(text); toast(done); return; } catch { /* clipboard blocked (some in-app browsers): select it instead */ }
-  const el = [...document.querySelectorAll('[data-report-url]')].find((x) => x.textContent === text);
+  const el = [...document.querySelectorAll('[data-report-url], [data-copy-text]')].find((x) => x.textContent === text);
   if (!el) return toast(text);
   const r = document.createRange(); r.selectNodeContents(el);
   const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { /* old API */ }
   toast(ok ? done : 'The link is selected: copy it from your phone\'s menu.');
+}
+
+// The report QR as a PNG picture (drawn from the same SVG the page shows). Falls back to the SVG itself.
+async function qrPng(text, size = 800) {
+  const img = new Image();
+  await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('the QR picture could not be drawn')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(text, { margin: 2, width: size })); });
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, size, size);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0, size, size);
+  return new Promise((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error('the QR picture could not be made'))), 'image/png'));
 }
 
 export async function settingsClick(e) {
@@ -519,20 +541,32 @@ export async function settingsClick(e) {
       case 'firstrun': return ctx.openSignedIn ? ctx.openSignedIn() : ctx.startFirstRun?.();
       case 'reset': if (!data.isDemo()) return; ctx.S = data.reset(); toast('The demo hotel is back to the start'); return;
       case 'copy-invite': {
-        if (!s.inviteLink) {
-          if (!managesHotel()) return toast('The owner or a manager adds the group\'s invite link');
-          ctx.openSettingsDrawer('chat'); setTimeout(() => $('#set-invite')?.focus(), 50); return toast('Paste your staff group\'s invite link first');
-        }
+        // The WhatsApp group's own link, once someone saved it. Without one there is nothing real to copy: say so on
+        // the page (no jump to another screen), with the way to add it and the sign-in link for managers.
+        if (!s.inviteLink) { ui.inviteHelp = true; ctx.render(); document.querySelector('.invite-help')?.scrollIntoView({ block: 'nearest' }); return toast('No staff group link saved yet: see the note under the button'); }
         return copyText(s.inviteLink, 'Invite link copied');
       }
+      case 'copy-signin': return copyText(signinLink(), 'Sign-in link copied');
       case 'qr-download': {
         const l = reportLink();
         if (!l) return toast('The report link is still being read');
+        const base = `${s.demo ? 'turndown-demo' : (s.name || 'hotel').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'hotel'}-report-qr`;
+        let blob; let name;
+        try { blob = await qrPng(l); name = base + '.png'; } catch { blob = new Blob([qrSvg(l, { margin: 2, width: 600 })], { type: 'image/svg+xml' }); name = base + '.svg'; }
+        const href = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([qrSvg(l, { margin: 2, width: 600 })], { type: 'image/svg+xml' }));
-        a.download = `${s.demo ? 'turndown-demo' : (s.name || 'hotel').replace(/[^\w]+/g, '-').toLowerCase()}-report-qr.svg`;
-        document.body.appendChild(a); a.click(); a.remove();
-        return toast('QR downloaded');
+        if ('download' in a) {
+          a.href = href; a.download = name;
+          document.body.appendChild(a); a.click(); a.remove();
+          ui.qrDone = { name, href, opened: false };
+          toast(`QR downloaded: ${name}`);
+        } else {
+          // No downloads in this browser (some in-app browsers): show the picture in a new tab to save or print.
+          window.open(href, '_blank', 'noopener');
+          ui.qrDone = { name, href, opened: true };
+          toast('QR opened in a new tab: save or print it from there');
+        }
+        return ctx.render();
       }
       case 'export-csv': {
         const rows = [['ticket', 'where', 'task', 'status', 'assigned to', 'created', 'completed']];
@@ -582,7 +616,7 @@ export function viewSettings() {
     card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>`], ...(st.state === 'none' && !s.demo ? [['Next step', '<button type="button" class="linkbtn" data-sact="open" data-k="chat">Pair a Bridge</button>']] : []), ['Last received', esc(lastReceived(s))]]),
     card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ...(s.demo ? [['Pause', onOff((s.connections[0] || {}).status === 'paused')]] : [])]),
     card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} ${s.users.length === 1 ? 'person' : 'people'}`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
-    card('billing', 'card', 'Billing & help', 'Plan, account and support.', [['Plan', s.demo ? 'Demo plan' : 'Free during the preview'], ['Billing', s.demo ? `Next bill ${nextBill()} (demo)` : '<span class="pill soon">Coming soon</span>'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : '<span class="pill soon">Coming soon</span>']], 'Manage'),
+    card('billing', 'card', 'Billing & help', 'Plan, account and support.', [['Plan', s.demo ? 'Demo hotel, free' : 'Free during the preview'], ['Billing', '<span class="pill soon">Coming soon</span>'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : '<span class="pill soon">Coming soon</span>']], 'Manage'),
   ];
   const mail = `mailto:?subject=${encodeURIComponent(`Join the ${s.name} staff chat`)}&body=${encodeURIComponent(`Hello,\n\nPlease join our staff chat for job updates, photos and new issues${s.inviteLink ? `:\n${s.inviteLink}` : '.'}\n${link ? `\nIf WhatsApp is not working, you can report a problem here without logging in:\n${link}\n` : ''}`)}`;
   const qr = link ? qrSvg(link) : '';
@@ -597,8 +631,10 @@ export function viewSettings() {
         <h2>${icon('chat')} Staff chat</h2>
         <p class="small" style="margin:0">The authorised staff chat where your team sends updates, photos and new issues to Turndown.</p>
         <div class="sec"><h3>Invite staff to the chat</h3><p class="small muted">${s.inviteLink ? 'Share the join link' : 'Add the group\'s join link in Chat connection'}, or use the hotel QR as a fallback.</p>
-          <div class="row"><button class="btn small" type="button" data-sact="copy-invite">${icon('link')} Copy invite link</button><a class="btn small ghost" href="${esc(mail)}">${icon('mail')} Email invite</a></div></div>
-        <div class="sec"><h3>Hotel QR (fallback)</h3><div class="qrbox"><span class="qr" role="img" aria-label="QR code to ${s.demo ? 'the demo' : 'your hotel\'s'} staff report page">${qr || '<small class="muted">Reading…</small>'}</span><div><p class="small" style="margin:0 0 8px">Staff scan it to report a problem without WhatsApp. No app, no login.${s.demo ? ' (Demo: reports stay in that browser.)' : ''}</p><button class="btn small ghost" type="button" data-sact="qr-download">${icon('download')} Download QR</button></div></div></div>
+          <div class="row"><button class="btn small" type="button" data-sact="copy-invite">${icon('link')} Copy invite link</button><a class="btn small ghost" href="${esc(mail)}">${icon('mail')} Email invite</a></div>
+          ${ui.inviteHelp && !s.inviteLink ? `<div class="note info small invite-help" role="status"><p style="margin:0">No WhatsApp group link is saved yet, so there is no chat invite to copy. Staff join the group in WhatsApp itself (the group's name, then Invite via link). Paste that link in Chat connection and this button copies it.</p><button type="button" class="linkbtn" data-sact="open" data-k="chat">Add the group link</button>
+            <p style="margin:8px 0 0">Inviting a manager or supervisor to Turndown itself? Give them access in Safety &amp; audit, then send them the sign-in link:</p>${signinLinkBox()}</div>` : ''}</div>
+        <div class="sec"><h3>Hotel QR (fallback)</h3><div class="qrbox"><span class="qr" role="img" aria-label="QR code to ${s.demo ? 'the demo' : 'your hotel\'s'} staff report page">${qr || '<small class="muted">Reading…</small>'}</span><div><p class="small" style="margin:0 0 8px">Staff scan it to report a problem without WhatsApp. No app, no login.${s.demo ? ' (Demo: reports stay in that browser.)' : ''}</p><button class="btn small ghost" type="button" data-sact="qr-download">${icon('download')} Download QR</button>${ui.qrDone ? `<p class="small qr-done" role="status" data-qr-done>${icon('check')} ${ui.qrDone.opened ? 'QR opened in a new tab' : `QR downloaded as <b>${esc(ui.qrDone.name)}</b> (in your Downloads)`}. <a href="${esc(ui.qrDone.href)}" target="_blank" rel="noopener">Open the picture</a></p>` : ''}</div></div></div>
         <div class="sec health"><h3>Connection health</h3>
           <div><span>Status</span><span class="row tight"><i class="dot ${st.tone === 'ok' ? '' : st.tone === 'warn' ? 'warn' : 'bad'}"></i><b>${esc(s.demo ? st.label.replace(/ \(demo\)$/, '') : st.label)}</b>${s.demo ? '<span class="pill demo">Demo</span>' : ''}</span></div>
           <div><span>Last received</span><span>${esc(lastReceived(s))}</span></div>
@@ -606,7 +642,7 @@ export function viewSettings() {
 </div>
         <div class="sec"><h3>Backup options</h3>
           <div class="copyrow"><span class="small" style="font-weight:600">Email</span><span class="small muted"><span class="pill soon">Coming soon</span> Meanwhile paste emails into <a href="#new/import">Import</a>.</span></div>
-          <div class="copyrow"><span class="small" style="font-weight:600">Report link</span><button class="btn small ghost" type="button" data-sact="copy-link">${icon('link')} Copy</button><a class="btn small ghost" href="${esc(stickerHref())}" target="_blank" rel="noopener">Sticker</a></div></div>
+          <div class="copyrow"><span class="small" style="font-weight:600">Report link</span><button class="btn small ghost" type="button" data-sact="copy-link">${icon('link')} Copy</button>${link ? `<a class="btn small ghost" href="${esc(stickerHref())}" target="_blank" rel="noopener">Sticker</a>` : ''}</div></div>
       </aside>
     </div>`;
 }

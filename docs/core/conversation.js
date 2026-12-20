@@ -16,13 +16,13 @@
 //  - one hotel never sees another's data (a message for another hotel is refused)
 //
 // The functions change the state object they are given (plain JSON, so it can be stored anywhere). No I/O.
-import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=18';
-import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=18';
-import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=18';
-import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=18';
-import { repeatFaults } from './faults.js?v=18';
-import { parseDeadline } from './deadline.js?v=18';
-import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=18';
+import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=19';
+import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=19';
+import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=19';
+import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=19';
+import { repeatFaults } from './faults.js?v=19';
+import { parseDeadline } from './deadline.js?v=19';
+import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=19';
 
 export const NUDGE = 'nudge'; // the actor id for automatic changes
 export const CONTEXT_LIMIT = 30; // message ids remembered per chat
@@ -104,6 +104,8 @@ function addEvent(s, t, ev) {
 // Move a ticket through the state machine, keeping who, why and which message.
 function move(s, t, to, { at, by = NUDGE, assignee, note, messageId = null, action } = {}) {
   let next = transition(t, to, { by, at, assignee, note });
+  // A finished or cancelled job is no longer waiting for anything.
+  if (next.waiting && ['done', 'verified', 'cancelled'].includes(to)) next = { ...next, waiting: null };
   const ev = next.events[next.events.length - 1];
   ev.auto = by === NUDGE;
   if (messageId) ev.messageId = messageId;
@@ -585,17 +587,53 @@ export function signOff(s, ticketId, { by, at = new Date(), note = 'signed off b
 }
 
 // The manager closes a job themselves (they saw it done, or it is no longer needed as a job). A person, never Nudge.
-// An unassigned job needs someone first: completing it in their name would invent who did the work.
-export function managerComplete(s, ticketId, { by, at = new Date(), note = 'completed by a manager' } = {}) {
+// A job nobody was assigned can be closed too, but only with a short reason (kept on the event and in the audit
+// log), so the record never invents who did the work.
+export function managerComplete(s, ticketId, { by, at = new Date(), note = 'completed by a manager', reason = '' } = {}) {
   if (!by || by === NUDGE) throw new Error('completing needs a person');
   let t = ticketById(s, ticketId);
   if (!t) throw new Error('no such ticket');
-  if (t.state === 'open') throw new Error('assign it first: nobody has this job');
   if (!isActive(t)) throw new Error('this job is not open');
-  t = move(s, t, 'done', { at, by, note, action: 'completed' });
+  const why = String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const unassigned = !t.assignee;
+  if (unassigned && !why) throw new Error('nobody is assigned: say briefly why it is complete');
+  t = move(s, t, 'done', { at, by, note: why ? `${unassigned ? 'completed by a manager, nobody assigned' : note}: ${why}` : note, action: 'completed' });
+  if (why) { t.events[t.events.length - 1].reason = why; if (unassigned) t.events[t.events.length - 1].unassigned = true; }
   t = signOffTicket(s, t, { at, by, note: 'signed off by a manager' });
   for (const a of s.attention) if (a.status === 'open' && a.ticketId === ticketId && ['safety_signoff', 'unassigned', 'overdue', 'escalation', 'suggestion'].includes(a.type)) close(s, a, by, at, 'completed by a manager');
   return ticketById(s, ticketId);
+}
+
+// Waiting: a live job that cannot move until something arrives (a part, the guest, a contractor). It stays open,
+// keeps its person (or nobody), and Nudge does not chase it (core/monitor.js) until the wait ends. Any manager,
+// owner or supervisor who may work the job can set it, with a reason; it shows on the ticket, its timeline and the log.
+export const WAIT_REASONS = { part: 'a part', guest: 'the guest', contractor: 'a contractor', other: 'something else' };
+export function setWaiting(s, ticketId, { by, at = new Date(), reason = 'other', note = '' } = {}) {
+  if (!by || by === NUDGE) throw new Error('only a person marks a job waiting');
+  const t = ticketById(s, ticketId);
+  if (!t) throw new Error('no such ticket');
+  if (!isActive(t)) throw new Error('only an open job can wait');
+  if (!WAIT_REASONS[reason]) throw new Error('choose what it is waiting for');
+  const extra = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (reason === 'other' && !extra) throw new Error('say what it is waiting for');
+  const text = reason === 'other' ? `Waiting: ${extra}` : `Waiting for ${WAIT_REASONS[reason]}${extra ? ': ' + extra : ''}`;
+  let next = putTicket(s, { ...t, waiting: { reason, note: extra, since: iso(at), by } });
+  next = addEvent(s, next, { at, type: 'waiting', by, auto: false, reason, note: text });
+  audit(s, { at, actor: by, action: 'waiting', ticketId, detail: text });
+  // While it waits, its late and escalation flags are answered by the wait itself.
+  for (const a of s.attention) if (a.status === 'open' && a.ticketId === ticketId && ['overdue', 'escalation'].includes(a.type)) close(s, a, by, at, text.toLowerCase());
+  return next;
+}
+export function endWaiting(s, ticketId, { by, at = new Date(), note = '' } = {}) {
+  if (!by || by === NUDGE) throw new Error('only a person ends a wait');
+  const t = ticketById(s, ticketId);
+  if (!t || !t.waiting) throw new Error('this job is not waiting');
+  const extra = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const text = `No longer waiting${extra ? ': ' + extra : ''}`;
+  let next = putTicket(s, { ...t, waiting: null });
+  next = addEvent(s, next, { at, type: 'resumed', by, auto: false, note: text });
+  audit(s, { at, actor: by, action: 'waiting_ended', ticketId, detail: text });
+  return next;
 }
 
 export function reopen(s, ticketId, { by, at = new Date(), note = 'reopened by a manager' } = {}) {

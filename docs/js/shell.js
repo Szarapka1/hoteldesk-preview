@@ -1,16 +1,16 @@
 // shell.js: what every page of the Turndown manager app shares: the record (ctx.S, the demo or the hotel's own),
 // the signed-in person and what they may do, small rendering helpers, the sheet/panel and toasts.
-import { icon } from './icons.js?v=18';
-import { CATEGORY_LABELS } from '../core/parse.js?v=18';
-import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=18';
-import { DEMO_USERS } from '../core/demo.js?v=18';
-import { ACTIVE_STATES } from '../core/tickets.js?v=18';
-import { openAttention } from '../core/conversation.js?v=18';
-import { connectionStatus } from '../core/channels.js?v=18';
-import { authStorage, readJsonItem, USER_KEY } from './session.js?v=18';
-import { can } from '../core/access.js?v=18';
-import { photoUrl, cachedPhotoUrl } from './data.js?v=18';
-import { ago, hhmm, dayTime } from './time.js?v=18';
+import { icon } from './icons.js?v=19';
+import { CATEGORY_LABELS } from '../core/parse.js?v=19';
+import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=19';
+import { DEMO_USERS } from '../core/demo.js?v=19';
+import { ACTIVE_STATES } from '../core/tickets.js?v=19';
+import { openAttention } from '../core/conversation.js?v=19';
+import { connectionStatus } from '../core/channels.js?v=19';
+import { authStorage, readJsonItem, USER_KEY } from './session.js?v=19';
+import { can } from '../core/access.js?v=19';
+import { photoUrl, cachedPhotoUrl } from './data.js?v=19';
+import { ago, hhmm, dayTime } from './time.js?v=19';
 export { ago, hhmm, dayTime };
 
 export const ctx = { S: null, ui: {}, render: () => {} };
@@ -33,7 +33,9 @@ export function me() {
 // What they may do (core/access.js). department: a job's department (a supervisor manages only their own).
 export const may = (action, department = null) => !!ctx.S && can(me(), ctx.S.hotelId, action, { department });
 export const managesHotel = () => may('settings'); // owner or manager: settings, staff, rooms, access, the chat link
-export const mayWork = (t) => may('manage', t ? t.department || '' : null); // act on this job (null: on some job)
+// A supervisor works only their own departments' jobs; the database (apply_changes) refuses them a job with no
+// department, so the app does not offer it either.
+export const mayWork = (t) => (t && !t.department && me().role === 'supervisor' && me().departments?.length ? false : may('manage', t ? t.department || '' : null)); // act on this job (null: on some job)
 export const isPerson = (id) => !!id && !!ctx.S?.users.some((u) => u.id === id);
 export function signedInUser() {
   return readJsonItem(authStorage(), USER_KEY);
@@ -192,6 +194,9 @@ export const CHECKING_TYPES = ['connection', 'conflict', 'uncertain', 'unassigne
 export function waitingItems(s) { return openAttention(s).filter((a) => WAITING_TYPES.includes(a.type)); }
 export function checkingItems(s) { return openAttention(s).filter((a) => !WAITING_TYPES.includes(a.type)); }
 export function awaitingSignoff(s) { return s.tickets.filter((t) => t.state === 'done' && !openAttention(s).some((a) => a.ticketId === t.id && a.type === 'safety_signoff')); }
+// Waiting for something outside the job (a part, the guest...): set by a person on the ticket (core/conversation.js setWaiting).
+export const WAIT_WORDS = { part: 'Waiting for part', guest: 'Waiting for guest', contractor: 'Waiting for contractor', other: 'Waiting' };
+export const isHeld = (t) => ACTIVE(t) && !!t.waiting;
 export function isWaiting(s, t) {
   return t.state === 'done' || openAttention(s).some((a) => a.ticketId === t.id && WAITING_TYPES.includes(a.type));
 }
@@ -203,6 +208,7 @@ export function displayStatus(s, t) {
   if (t.state === 'done') return ['Awaiting approval', 'terra'];
   if (t.state === 'verified') return ['Done', 'sage'];
   if (t.state === 'cancelled') return ['Cancelled', ''];
+  if (isHeld(t)) return [WAIT_WORDS[t.waiting.reason] || 'Waiting', 'outline'];
   if (t.state === 'in_progress') return ['In progress', 'peach'];
   if (t.state === 'accepted') return ['Accepted', 'peach'];
   if (t.state === 'open') return ['Reported', ''];

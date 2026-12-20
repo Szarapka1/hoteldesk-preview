@@ -229,6 +229,11 @@ table.jobs tbody tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--terra);
 .timeline small { color: var(--muted); display: block; }
 .tp-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
 .tp-acts .btn { padding-left: 8px; padding-right: 8px; }
+.tp-acts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wait-note { display: flex; gap: 8px; align-items: flex-start; }
+.wait-note .i { flex: none; margin-top: 2px; }
+.qr-done { margin: 8px 0 0; }
+.copy-src { word-break: break-all; }
 .tp-more { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
 .tp select { margin-top: 10px; }
 blockquote.orig { margin: 8px 0; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; display: flex; gap: 10px; font-size: 14px; }
@@ -537,6 +542,7 @@ body.report h2 { margin-top: 1.4em; }
   table.simple { font-size: 13px; }
   table.simple .hide-s { display: none; }
   .tp-acts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tp-acts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toast { bottom: calc(var(--tabbar) + 14px); }
   body:not(.app) main > section { padding: 44px 0; }
   .top nav { gap: 14px; }

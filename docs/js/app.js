@@ -3,31 +3,32 @@
 // Signed out it runs the clearly labelled DEMO hotel kept in this browser (on the demo clock). Signed in it runs the
 // person's own hotel from its database (js/data.js), on the real clock in the hotel's time zone, with what their role
 // allows (core/access.js).
-import * as data from './data.js?v=18';
-import { icon, logoMark } from './icons.js?v=18';
+import * as data from './data.js?v=19';
+import { icon, logoMark } from './icons.js?v=19';
 import {
   ctx, esc, $, ago, hhmm, dayTime, me, may, mayWork, managesHotel, isPerson, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
   thumb, photoOf, hydratePhotos, emptyState, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate, bridgeStatus, bridgeSends,
-} from './shell.js?v=18';
-import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=18';
-import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=18';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=18';
+  isHeld, WAIT_WORDS,
+} from './shell.js?v=19';
+import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=19';
+import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=19';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=19';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention,
-  locationHistory, openAttention, ticketById,
-} from '../core/conversation.js?v=18';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=18';
-import { draftFromManager, confirmDraft } from '../core/create.js?v=18';
-import { prepareHandover } from '../core/handover.js?v=18';
-import { handSendLinks } from '../core/channels.js?v=18';
-import { createDraft, approve } from '../core/outbox.js?v=18';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=18';
-import { locationLabel, extractLocation } from '../core/locations.js?v=18';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=18';
-import { authStorage } from './session.js?v=18';
-import { readPhoto, photoBlob } from './photo.js?v=18';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=18';
+  setWaiting, endWaiting, WAIT_REASONS, locationHistory, openAttention, ticketById,
+} from '../core/conversation.js?v=19';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=19';
+import { draftFromManager, confirmDraft } from '../core/create.js?v=19';
+import { prepareHandover } from '../core/handover.js?v=19';
+import { handSendLinks } from '../core/channels.js?v=19';
+import { createDraft, approve } from '../core/outbox.js?v=19';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=19';
+import { locationLabel, extractLocation } from '../core/locations.js?v=19';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=19';
+import { authStorage } from './session.js?v=19';
+import { readPhoto, photoBlob } from './photo.js?v=19';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=19';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -73,6 +74,8 @@ function drawChrome(page) {
 // ---------------------------------------------------------------- BOARD
 const sinceMidnight = () => todayStart();
 function waitingTickets() { const s = S(); return s.tickets.filter((t) => t.state !== 'verified' && t.state !== 'cancelled' && isWaiting(s, t)); }
+// Jobs a person marked waiting (for a part, the guest...): still open, not chased.
+function heldTickets() { return S().tickets.filter(isHeld); }
 
 function nudgeLine(e) {
   const s = S();
@@ -98,10 +101,11 @@ function nudgeLine(e) {
 // The rows of each Board tab, from the one ticket list. The tab counts are the lengths of these same lists, so a
 // tab always shows as many rows as its number says.
 //   Open: live jobs (not finished). Waiting: jobs that need your yes (finished and waiting for sign-off, or a
-//   suggestion to confirm). Done: jobs finished and signed off today.
+//   suggestion to confirm), and jobs a person marked waiting (for a part, the guest...). Done: jobs finished and
+//   signed off today.
 function tabTickets(tab) {
   const s = S();
-  if (tab === 'waiting') return waitingTickets();
+  if (tab === 'waiting') { const a = waitingTickets(); return [...a, ...heldTickets().filter((t) => !a.includes(t))]; }
   if (tab === 'done') { const start = sinceMidnight(); return s.tickets.filter((t) => t.state === 'verified' && new Date(t.doneAt || t.updatedAt) >= start); }
   return s.tickets.filter(ACTIVE);
 }
@@ -120,7 +124,7 @@ function filteredTickets(tab = ui.tab) {
 // What happened today (the hotel's day), counted from the record itself: tickets created (by anyone, any route),
 // status changes on tickets (assigned, accepted, started, completed, signed off, reopened, cancelled; by a person or
 // by Nudge), and messages read in from the staff chat, the report link or an import.
-const STATUS_EVENTS = new Set(['state', 'reassigned', 'reopened']);
+const STATUS_EVENTS = new Set(['state', 'reassigned', 'reopened', 'waiting', 'resumed']);
 function todayCounts(s) {
   const start = sinceMidnight();
   const today = (at) => !!at && new Date(at) >= start;
@@ -144,7 +148,8 @@ function jobRow(t) {
 function viewBoard() {
   const s = S();
   const open = tabTickets('open');
-  const waiting = tabTickets('waiting').length;
+  const waiting = waitingTickets().length;
+  const held = heldTickets().length;
   const checking = checkingItems(s);
   const today = todayCounts(s);
   const autos = s.audit.filter((e) => e.auto && !e.action.startsWith('flagged_') && !e.action.startsWith('resolved_'));
@@ -158,7 +163,7 @@ function viewBoard() {
   const depts = [['all', 'All departments'], ['housekeeping', 'Housekeeping'], ['maintenance', 'Maintenance'], ['front_desk', 'Front desk'], ['unassigned', 'Unassigned']];
   const tab = (k, l, n) => `<button type="button" class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${ui.tab === k}">${l}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
   return `
-  <div class="page-h"><div><h1>Live board</h1><p id="board-sub">${open.length} open · ${waiting} waiting for approval</p></div></div>
+  <div class="page-h"><div><h1>Live board</h1><p id="board-sub">${open.length} open · ${waiting} waiting for approval${held ? ` · ${held} marked waiting` : ''}</p></div></div>
   ${bridgeWarning()}
   ${conn.map((a) => `<div class="note warn" role="alert">${icon('alert')} <b>${esc(a.title)}</b><br><small>${esc(a.detail)}</small> <button class="linkbtn" data-act="set-open" data-k="chat">Check the chat connection</button></div>`).join('')}
   <section class="nudge-strip" aria-label="What Nudge did">
@@ -176,7 +181,7 @@ function viewBoard() {
         </div>
       </div>
       ${list.length ? `<p class="muted small phone-only tap-hint">Tap a job to see its photo, chat and timeline.</p>` : ''}
-      ${list.length ? `<table class="jobs"><thead><tr><th>Room &amp; task</th><th>Assigned to</th><th>Status</th><th>Last chat update</th></tr></thead><tbody>${list.map(jobRow).join('')}</tbody></table>` : emptyState(ui.q.trim() || ui.dept !== 'all' ? 'Nothing matches.' : ui.tab === 'done' ? 'Nothing finished and signed off today yet.' : ui.tab === 'waiting' ? 'Nothing waiting for your approval.' : 'Nothing open.')}
+      ${list.length ? `<table class="jobs"><thead><tr><th>Room &amp; task</th><th>Assigned to</th><th>Status</th><th>Last chat update</th></tr></thead><tbody>${list.map(jobRow).join('')}</tbody></table>` : emptyState(ui.q.trim() || ui.dept !== 'all' ? 'Nothing matches.' : ui.tab === 'done' ? 'Nothing finished and signed off today yet.' : ui.tab === 'waiting' ? 'Nothing waiting for your approval, and no job marked waiting.' : 'Nothing open.')}
     </div>
     <aside class="side card" id="side" aria-label="Ticket">${sel ? ticketPanel(sel) : emptyState('Choose a ticket to see its chat and timeline.')}</aside>
   </div>`;
@@ -229,6 +234,7 @@ function timelineFor(t) {
       const to = { assigned: `Assigned to ${first(actorName(e.assignee))}`, accepted: 'Status set to Accepted', in_progress: 'Status set to In progress, work acknowledged', done: 'Status set to Completed', verified: 'Signed off', open: 'Back to unassigned', cancelled: 'Cancelled' }[e.to] || e.to;
       title = auto ? 'Nudge updated ticket' : `${who(e.by)} updated ticket`;
       sub = to + (m && m.text && !['assigned', 'in_progress'].includes(e.to) ? ` (“${m.text}”)` : '');
+      if (e.to === 'done' && e.reason) sub = `${e.unassigned ? 'Completed with nobody assigned' : 'Status set to Completed'}. Reason: ${e.reason}`;
       if (!auto && e.to === 'assigned') { title = `${who(e.by)} assigned ${first(actorName(e.assignee))}`; sub = ''; }
     } else if (e.type === 'reassigned') { title = auto ? 'Nudge reassigned ticket' : `${who(e.by)} reassigned ticket`; sub = `To ${actorName(e.assignee)}${e.reassignment === 'confirmed' ? ', a volunteer in the same team' : ''}`; }
     else if (e.type === 'recorded') { title = 'Recorded in room history'; }
@@ -236,6 +242,8 @@ function timelineFor(t) {
     else if (e.type === 'conflict') { title = 'Conflicting update'; sub = e.note || ''; }
     else if (e.type === 'suggestion') { title = 'Suggested reassignment'; sub = e.note || ''; }
     else if (e.type === 'recurring') { title = 'Recurring fault flagged'; sub = e.note || ''; }
+    else if (e.type === 'waiting') { title = `${who(e.by)} marked it waiting`; sub = e.note || ''; }
+    else if (e.type === 'resumed') { title = `${who(e.by)} ended the wait`; sub = e.note || ''; }
     else if (e.type === 'corrected') { title = `${who(e.by)} corrected the ticket`; sub = e.note || ''; }
     else if (e.type === 'progress' || e.type === 'note') { title = auto ? 'Nudge logged an update' : `${who(e.by)} added a note`; sub = e.note || ''; }
     else { title = e.type; sub = e.note || ''; }
@@ -269,8 +277,21 @@ function ticketPanel(t) {
   if (!work) third = '';
   else if (t.state === 'done') third = `<button class="btn small" data-act="signoff" data-id="${t.id}">${icon('check')} Approve</button>`;
   else if (t.state === 'verified') third = `<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>`;
-  else if (ACTIVE(t)) third = `<button class="btn small" data-act="complete" data-id="${t.id}" ${t.assignee ? '' : 'disabled title="Assign it first"'}>${icon('check')} Complete</button>`;
+  else if (ACTIVE(t)) third = `<button class="btn small" data-act="complete" data-id="${t.id}" aria-expanded="${ui.completeFor === t.id}">${icon('check')} Complete</button>`;
   else third = '<span></span>';
+  // Waiting (for a part, the guest...): any open job, assigned or not.
+  const waitBtn = work && ACTIVE(t) ? (t.waiting
+    ? `<button class="btn small ghost" data-act="wait-end" data-id="${t.id}">End the wait</button>`
+    : `<button class="btn small ghost" data-act="wait-toggle" data-id="${t.id}" aria-expanded="${ui.waitFor === t.id}">${icon('clock')} Waiting…</button>`) : '';
+  const waitForm = work && ACTIVE(t) && !t.waiting && ui.waitFor === t.id ? `<div class="card flat fix wait-form"><h3>Mark it waiting</h3>
+      <label>Waiting for<select data-wait-reason aria-label="Waiting for">${Object.entries(WAIT_REASONS).map(([k, v]) => `<option value="${k}">${esc(v[0].toUpperCase() + v.slice(1))}</option>`).join('')}</select></label>
+      <label>Note <small class="muted">(needed for "Something else")</small><input type="text" id="wait-note-${t.id}" data-wait-note maxlength="200" placeholder="e.g. compressor ordered, due Tuesday"></label>
+      <div class="row" style="margin-top:10px"><button class="btn small" data-act="wait-save" data-id="${t.id}">Mark waiting</button><button class="btn small ghost" data-act="wait-toggle" data-id="${t.id}">Cancel</button></div>
+      <p class="muted small" style="margin:8px 0 0">The job stays open${t.assignee ? ' with ' + esc(first(actorName(t.assignee))) : ''}; Nudge stops chasing it until you end the wait. Kept in the timeline and the activity log. Nothing is sent to anyone.</p></div>` : '';
+  const doneForm = work && ACTIVE(t) && !t.assignee && ui.completeFor === t.id ? `<div class="card flat fix done-form"><h3>Complete with nobody assigned</h3>
+      <p class="small" style="margin:4px 0 0">Nobody is assigned to this job. Say briefly why it is complete: the reason is kept in the ticket timeline and the activity log, under your name.</p>
+      <label>Reason<input type="text" id="done-reason-${t.id}" data-done-reason maxlength="200" placeholder="e.g. I fixed it myself; guest no longer needs it"></label>
+      <div class="row" style="margin-top:10px"><button class="btn small" data-act="complete-confirm" data-id="${t.id}">${icon('check')} Mark complete</button><button class="btn small ghost" data-act="complete" data-id="${t.id}">Cancel</button></div></div>` : '';
   const fromLine = lastMsg
     ? `From: ${lastMsg.source === 'web' ? 'Staff report link' : lastMsg.source === 'import' ? 'Imported' : 'Authorised chat'} (${sender ? (sender.department === 'management' ? 'Manager' : 'Worker') : 'Sender'}, ${esc(first(lastMsg.fromName))})`
     : `From: Turndown (${esc(t.reporterName || 'Manager')}, ${esc(ROLE_WORD[s.users.find((u) => u.id === t.reporter)?.role] || 'manager')})`;
@@ -285,11 +306,12 @@ function ticketPanel(t) {
     ${lastMsg && (lastMsg.text || lastMsg.photo) ? `<div class="reply">${lastMsg.text ? esc(lastMsg.text) : `${icon('camera')} Photo`}<small>Latest reply · ${esc(lastMsg.fromName)} · ${ago(lastMsg.at)}${lastMsg.extract?.language && lastMsg.extract.language !== 'en' ? ' · ' + LANG_NAMES[lastMsg.extract.language] : ''}</small></div>` : ''}
     ${t.safety ? `<p class="note warn">${icon('shield')} Safety-critical. A person must check and sign it off. A photo is evidence, not proof the repair is safe.</p>` : ''}
     ${att.length ? `<p class="note warn">${icon('alert')} ${esc(att[0].title)}</p>` : ''}
-    ${work ? `<div class="tp-acts">
+    ${isHeld(t) ? `<p class="note info wait-note">${icon('clock')} <span><b>${esc(WAIT_WORDS[t.waiting.reason] || 'Waiting')}</b>${t.waiting.note ? ': ' + esc(t.waiting.note) : ''}<br><small class="muted">Since ${esc(dayTime(t.waiting.since))}${t.waiting.by ? ', set by ' + esc(actorName(t.waiting.by)) : ''}. Nudge does not chase it while it waits.</small></span></p>` : ''}
+    ${work ? `<div class="tp-acts${waitBtn ? ' four' : ''}">
       <button class="btn small ghost" data-act="review" data-id="${t.id}">Review</button>
       <button class="btn small ghost" data-act="reassign-toggle" data-id="${t.id}" ${ACTIVE(t) ? '' : 'disabled'}>${t.assignee ? 'Reassign' : 'Assign'}</button>
-      ${third}
-    </div>` : `<p class="muted small">${me().role === 'viewer' ? 'View only: you can see this job but not change it.' : 'This job belongs to another department: you can see it but not change it.'}</p>`}
+      ${waitBtn}${third}
+    </div>${waitForm}${doneForm}` : `<p class="muted small">${me().role === 'viewer' ? 'View only: you can see this job but not change it.' : 'This job belongs to another department: you can see it but not change it.'}</p>`}
     ${work && !editing && t.state !== 'cancelled' ? `<button type="button" class="linkbtn small tp-fix" data-act="edit" data-id="${t.id}">Correct details${ACTIVE(t) ? ' or cancel' : ''}</button>` : ''}
     ${work && ui.reassign === t.id && ACTIVE(t) && !staffOpts ? `<p class="note info small">Nobody is on the staff list yet, so there is nobody to give it to. ${managesHotel() ? `<button type="button" class="linkbtn" data-act="set-open" data-k="staff">Add your team</button>` : 'The owner or a manager adds the team.'}</p>` : ''}
     ${work && ui.reassign === t.id && ACTIVE(t) && staffOpts ? `<label class="sr" for="re-${t.id}">Assign to</label><select id="re-${t.id}" data-reassign="${t.id}"><option value="">Choose a person…</option>${staffOpts}</select><small class="muted">Nothing is sent to them: tell them in the chat, or approve a message from New ticket.</small>` : ''}
@@ -553,7 +575,7 @@ function viewHandover() {
   const reports = s.tickets.filter((t) => inShift(t.createdAt) && t.source !== 'manager' && t.reporter && s.staff.some((x) => x.id === t.reporter)).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
   // Needs checking: the same items the Board counts (conflicts, unclear updates, nobody assigned, late jobs).
   const checks = checkingItems(s);
-  const progress = (t) => (['in_progress', 'accepted'].includes(t.state) ? ['In progress', 'peach'] : ['Not started', '']);
+  const progress = (t) => (isHeld(t) ? [WAIT_WORDS[t.waiting.reason] || 'Waiting', 'outline'] : ['in_progress', 'accepted'].includes(t.state) ? ['In progress', 'peach'] : ['Not started', '']);
   const CHECK_LABEL = { conflict: 'Status conflict', uncertain: 'Not sure', unassigned: 'Nobody assigned', overdue: 'Overdue', escalation: 'Escalated', connection: 'Chat connection' };
   // The handover note is written from exactly these lists (the tables on this page), never counted separately, and
   // is rewritten whenever they change, until the manager edits it by hand.
@@ -585,7 +607,8 @@ function viewHandover() {
         ${real() && !s.tickets.length ? `<p class="muted small">Nothing has happened in ${esc(s.name)} yet: the handover fills in as jobs are reported and done.</p>` : ''}
         <section class="card"><div class="panel-h"><h2>Handover note</h2>${may('manage') ? `<button class="btn small ghost" data-act="ho-edit">${ui.hoEdit ? 'Done editing' : 'Edit'}</button>` : ''}</div>
           <label class="sr" for="ho-text">Handover note</label><textarea id="ho-text" class="note-box" rows="12" ${ui.hoEdit ? '' : 'readonly'}>${esc(ui.hoText)}</textarea>
-          ${may('manage') ? '<div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="ho-approve">Approve &amp; share</button></div>' : ''}
+          ${may('manage') ? `<div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="ho-approve">Approve &amp; share</button></div>
+          <p class="muted small ho-what" style="margin:8px 0 0">${s.demo ? 'Demo: approving keeps the note on this device, under Approved handovers. Nothing is sent to anyone.' : `Approving saves this note in ${esc(s.name)}'s record under your name (listed below under Approved handovers). Turndown sends it to nobody, not even through a Bridge: next you choose how to share it yourself (WhatsApp, SMS, email or copy) from your own phone.`}</p>` : ''}
 </section>
         ${(s.handovers || []).length ? `<section class="card"><h2>Approved handovers</h2><ul class="plain">${s.handovers.slice(0, 5).map((x) => `<li><b>${esc(x.shiftName)}</b> <small class="muted">${dayTime(x.at)} · ${esc(actorName(x.by))}</small></li>`).join('')}</ul></section>` : ''}
       </div>
@@ -610,7 +633,8 @@ function ntMessage(n) {
   const [kind, id] = (n.loc || ':').split(':');
   const place = kind === 'room' ? `room ${id}` : kind === 'area' ? `the ${locationLabel({ kind, id }, s.areas)}` : '';
   let what = n.what.trim().replace(/[.!?]+$/, '');
-  if (!what) return '';
+  // No person chosen: no draft. Save ticket sends nothing, so a ready-made message would only mislead.
+  if (!what || !p) return '';
   // The place, the time and the urgency are said once, at the end ("Leaking tap room 23 urgent" read
   // "could you leaking tap room 23 urgent today by 4pm?" before).
   const reEsc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -690,9 +714,9 @@ function viewNew(sub) {
         <h2>${icon('spark')} Nudge message assist</h2>
         <span class="label" style="margin:12px 0 0">Recipient</span>
         <div class="recipient">${p ? `${avatar(p.id, 30)}<span><b>${esc(p.name)}</b><br><small class="muted">${esc(DEPARTMENTS[p.department].label)} · authorised WhatsApp chat</small></span>` : '<span class="muted">Choose who to assign, and Nudge writes to them.</span>'}</div>
-        <label for="nt-msg" style="margin-top:14px">Message</label>
-        <textarea id="nt-msg" rows="5" placeholder="Nudge writes this once you say what needs doing.">${esc(n.msg)}</textarea>
-        <small class="muted">You approve these exact words. Edit them as you like.</small>
+        ${p ? `<label for="nt-msg" style="margin-top:14px">Draft message, nothing is sent until you approve it</label>
+        <textarea id="nt-msg" rows="5" placeholder="Nudge drafts this once you say what needs doing.">${esc(n.msg)}</textarea>
+        <small class="muted">A draft only. You approve these exact words with the button below; Save ticket sends nothing. Edit them as you like.</small>` : `<p class="muted small" id="nt-nodraft" style="margin:14px 0 0">No draft message. Choose who to assign and Nudge drafts one for you to approve. Save ticket sends nothing either way.</p>`}
         <div class="next-box"><b>What happens next</b><ol>
           ${bridgeSends() ? `<li>Once approved, the hotel's Bridge sends it to ${p ? esc(first(p.name)) : 'them'} from the hotel's WhatsApp.</li>` : `<li>Once approved, you send it to ${p ? esc(first(p.name)) : 'them'} yourself with one tap (WhatsApp or SMS on your phone).</li>`}
           <li>Nudge reads ${p ? 'the' : 'their'} reply in the staff chat and records the update on the ticket.</li>
@@ -917,7 +941,7 @@ document.addEventListener('click', async (e) => {
   const tid = el.dataset.id;
   try {
     switch (a) {
-      case 'open-ticket': e.preventDefault(); if (isWide() && route().page === 'board') closeSheet(); ui.reassign = null; return openTicket(tid);
+      case 'open-ticket': e.preventDefault(); if (isWide() && route().page === 'board') closeSheet(); ui.reassign = null; ui.waitFor = null; ui.completeFor = null; return openTicket(tid);
       case 'tab': ui.tab = el.dataset.tab; ui.sel = null; return render();
       case 'needs': return openNeeds(null);
       case 'review': {
@@ -945,7 +969,30 @@ document.addEventListener('click', async (e) => {
         return;
       }
       case 'signoff': act('sign off', (st) => signOff(st, tid, { by, at: now })); return toast('Approved, closed and recorded in the room history');
-      case 'complete': act('complete', (st) => managerComplete(st, tid, { by, at: now })); return toast('Completed and signed off by you');
+      case 'complete': {
+        const t = ticketById(s, tid);
+        // Nobody assigned: ask for a short reason first (it goes on the event and in the activity log).
+        if (t && !t.assignee && ACTIVE(t)) { ui.completeFor = ui.completeFor === tid ? null : tid; ui.waitFor = null; render(); if (ui.completeFor) el.closest('.tp')?.querySelector('[data-done-reason]')?.focus(); return; }
+        act('complete', (st) => managerComplete(st, tid, { by, at: now })); return toast('Completed and signed off by you');
+      }
+      case 'complete-confirm': {
+        const reason = el.closest('.tp')?.querySelector('[data-done-reason]')?.value.trim() || '';
+        if (!reason) { el.closest('.tp')?.querySelector('[data-done-reason]')?.focus(); return toast('Say briefly why it is complete (nobody is assigned)'); }
+        ui.completeFor = null;
+        act('complete (nobody assigned)', (st) => managerComplete(st, tid, { by, at: now, reason }));
+        return toast('Completed and signed off by you. The reason is in the timeline.');
+      }
+      case 'wait-toggle': ui.waitFor = ui.waitFor === tid ? null : tid; ui.completeFor = null; render(); if (ui.waitFor) el.closest('.tp')?.querySelector('[data-wait-reason]')?.focus(); return;
+      case 'wait-save': {
+        const root = el.closest('.tp');
+        const reason = root?.querySelector('[data-wait-reason]')?.value || 'other';
+        const note = root?.querySelector('[data-wait-note]')?.value.trim() || '';
+        if (reason === 'other' && !note) { root?.querySelector('[data-wait-note]')?.focus(); return toast('Say what it is waiting for'); }
+        ui.waitFor = null;
+        act('mark waiting', (st) => setWaiting(st, tid, { by, at: now, reason, note }));
+        return toast(`Marked ${(WAIT_WORDS[reason] || 'waiting').toLowerCase()}. Nothing was sent.`);
+      }
+      case 'wait-end': act('end the wait', (st) => endWaiting(st, tid, { by, at: now })); return toast('No longer waiting: Nudge follows it up again');
       case 'reopen': act('reopen', (st) => reopen(st, tid, { by, at: now })); return toast('Reopened');
       case 'cancel': act('cancel the ticket', (st) => cancelTicket(st, tid, { by, at: now })); return toast('Cancelled');
       case 'edit': ui.editing = ui.editing === tid ? null : tid; return render();
@@ -1051,7 +1098,7 @@ function onRoute() {
   if (!ctx.S) return;
   closeSheet({ keepEntry: true });
   ui.sheet = null;
-  ui.reassign = null;
+  ui.reassign = null; ui.waitFor = null; ui.completeFor = null;
   const r = route();
   if (r.page === 'new' && r.q.get('loc')) ui.nt = freshNt(r.q.get('loc'));
   render();

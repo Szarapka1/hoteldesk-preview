@@ -1,7 +1,7 @@
-import { logoMark, googleG, icon } from './icons.js?v=18';
-import { bellArt } from './art.js?v=18';
-import { authStorage, SESSION_KEY, USER_KEY } from './session.js?v=18';
-import { loadConfig } from './hotel.js?v=18';
+import { logoMark, googleG, icon } from './icons.js?v=19';
+import { bellArt } from './art.js?v=19';
+import { authStorage, SESSION_KEY, USER_KEY } from './session.js?v=19';
+import { loadConfig } from './hotel.js?v=19';
 
 document.getElementById('logo').insertAdjacentHTML('afterbegin', logoMark);
 document.getElementById('art').innerHTML = bellArt;
@@ -17,8 +17,17 @@ const FEATURES = {
   outbox: ['shield', 'Only you decide what goes out', 'No message leaves Turndown without your approval, and you send it yourself.'],
   start: ['key', 'Set up your hotel', 'Sign in, add your rooms, your team and your group chat. Nothing is sent until you approve it.'],
 };
-const f = FEATURES[new URLSearchParams(location.search).get('f')] || FEATURES.start;
-document.getElementById('feature').innerHTML = `<div class="label">${icon(f[0])} ${f[1]}</div><p style="margin:0">${f[2]}</p>`;
+const params = new URLSearchParams(location.search);
+// signin.html?f=invite&hotel=<name>: the link an owner or manager copies for someone they gave access to. The hotel's
+// name is only shown (as text); the access itself comes from the invitation for the person's Google email.
+const invitedTo = params.get('f') === 'invite' ? (params.get('hotel') || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+const f = params.get('f') === 'invite'
+  ? ['key', invitedTo ? `You have been invited to ${invitedTo}` : 'You have been invited', 'Continue with Google using the email address the invitation is for. The hotel then opens with the access you were given. If it does not, ask whoever invited you to check the address.']
+  : FEATURES[params.get('f')] || FEATURES.start;
+const fe = document.getElementById('feature');
+fe.innerHTML = `<div class="label">${icon(f[0])} <span></span></div><p style="margin:0"></p>`;
+fe.querySelector('.label span').textContent = f[1];
+fe.querySelector('p').textContent = f[2];
 
 function decodeJwt(token) {
   const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');

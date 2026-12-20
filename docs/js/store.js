@@ -2,8 +2,8 @@
 // database rows (js/data.js chooses between the two).
 // The demo is rebuilt on every visit until the manager changes something; then it is kept (up to 12 hours) and
 // its clock carries on from the demo moment (js/clock.js, installed here: only the demo runs on the demo clock).
-import { realNow, startedAt, DEMO_START, installDemoClock } from './clock.js?v=18';
-import { makeDemoHotel } from '../core/demo.js?v=18';
+import { realNow, startedAt, DEMO_START, installDemoClock } from './clock.js?v=19';
+import { makeDemoHotel } from '../core/demo.js?v=19';
 
 const KEY = 'turndown-demo-v4'; // v4: the demo day is today's date (v3 was the design's 2025 date)
 const MAX_AGE_H = 12;
