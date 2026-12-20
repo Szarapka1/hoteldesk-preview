@@ -1,6 +1,6 @@
 // sticker.js: the printable staff sticker. sticker.html?h=<token> encodes this hotel's own report link (from
 // Settings); without a token it is the demo hotel's sticker, and says so.
-import { qrSvg } from './qr.js?v=22';
+import { qrSvg } from './qr.js?v=23';
 
 const q = new URLSearchParams(location.search);
 const token = q.get('h');

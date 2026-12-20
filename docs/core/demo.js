@@ -4,14 +4,15 @@
 // for fiction). Nothing here is a real hotel, guest or worker.
 // The day is built by running the conversation through the real engine (ingest), plus the manager's own actions
 // through the same functions the app uses (confirmDraft, managerComplete), so what the demo shows is what the code does.
-import { createHotel, ingest, signOff, managerComplete, NUDGE } from './conversation.js?v=22';
-import { draftFromManager, confirmDraft } from './create.js?v=22';
-import { monitor } from './monitor.js?v=22';
-import { defaultPolicy } from './policy.js?v=22';
+import { createHotel, ingest, signOff, managerComplete, NUDGE } from './conversation.js?v=23';
+import { draftFromManager, confirmDraft } from './create.js?v=23';
+import { monitor } from './monitor.js?v=23';
+import { defaultPolicy } from './policy.js?v=23';
 
 export const DEMO_HOTEL_ID = 'demo-riverside';
 export const DEMO_HOTEL_NAME = 'Riverside Hotel';
 export const DEMO_CHAT = 'Riverside staff chat (WhatsApp, demo)';
+export const DEMO_GROUP_JID = '120363000000000001@g.us'; // invented: the demo never sends anything
 
 // The common areas, in the order the Rooms page shows them on the ground floor.
 export const RIVERSIDE_AREAS = [
@@ -88,6 +89,9 @@ export const DEMO_MOMENT = demoMoment();
 export function makeDemoHotel(now = new Date()) {
   const policy = defaultPolicy();
   policy.unassignedMinutes = 30;
+  // The demo day was recorded with Nudge giving jobs out itself; from the demo moment on it runs the default
+  // (first to tap On it), with its invented staff group (below).
+  policy.assignment = { ...policy.assignment, mode: 'auto' };
   const s = createHotel({
     hotelId: DEMO_HOTEL_ID, name: DEMO_HOTEL_NAME, staff: demoStaff(now), rooms: demoRooms(), areas: RIVERSIDE_AREAS, policy, users: DEMO_USERS, firstTicketNo: 4170,
     connections: [
@@ -172,6 +176,8 @@ export function makeDemoHotel(now = new Date()) {
   const base = 4187 - order.indexOf(byMsg(lobby));
   order.forEach((t, i) => { t.no = base + i; });
   s.nextNo = base + order.length;
+  s.policy.assignment = { ...s.policy.assignment, mode: 'first_tap' };
+  s.connections.push({ id: 'staff-group', kind: 'group', jid: DEMO_GROUP_JID, label: DEMO_CHAT, langs: ['en', 'es'] });
   monitor(s, now);
   return s;
 }

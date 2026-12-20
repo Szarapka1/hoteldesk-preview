@@ -2,10 +2,10 @@
 // database rows (js/data.js chooses between the two).
 // The demo is rebuilt on every visit until the manager changes something; then it is kept (up to 12 hours) and
 // its clock carries on from the demo moment (js/clock.js, installed here: only the demo runs on the demo clock).
-import { realNow, startedAt, DEMO_START, installDemoClock } from './clock.js?v=22';
-import { makeDemoHotel } from '../core/demo.js?v=22';
+import { realNow, startedAt, DEMO_START, installDemoClock } from './clock.js?v=23';
+import { makeDemoHotel } from '../core/demo.js?v=23';
 
-const KEY = 'turndown-demo-v4'; // v4: the demo day is today's date (v3 was the design's 2025 date)
+const KEY = 'turndown-demo-v5'; // v5 (pack 23): the demo has a staff group and assigns first to tap On it (v4: before)
 const MAX_AGE_H = 12;
 let S = null;
 const subs = new Set();
@@ -16,7 +16,7 @@ export function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) S = JSON.parse(raw);
   } catch { S = null; }
-  if (!S || S.version !== 4 || !S.touched || !S.realBuiltAt || !S.demoStart || realNow() - S.realBuiltAt > MAX_AGE_H * 3600e3) S = fresh();
+  if (!S || S.version !== 5 || !S.touched || !S.realBuiltAt || !S.demoStart || realNow() - S.realBuiltAt > MAX_AGE_H * 3600e3) S = fresh();
   else startedAt(S.realBuiltAt, S.demoStart);
   return S;
 }
@@ -24,7 +24,7 @@ function fresh() {
   const real = realNow();
   startedAt(real);
   const s = makeDemoHotel(new Date());
-  s.version = 4;
+  s.version = 5;
   s.realBuiltAt = real;
   s.demoStart = DEMO_START;
   s.builtAt = new Date().toISOString();

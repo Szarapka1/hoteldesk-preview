@@ -1,6 +1,6 @@
 // policy.js: what Turndown may do by itself for one hotel, and what always waits for a person.
 // The table mirrors the product promise. Approval-required rows are LOCKED: no setting turns them automatic.
-import { normalise } from './parse.js?v=22';
+import { normalise } from './parse.js?v=23';
 
 // Only rows the engine really reads (core/conversation.js, core/monitor.js, signoffRoute below). Reading six languages
 // and preparing the handover are not switches: they always happen.
@@ -59,7 +59,40 @@ export function defaultPolicy() {
     slaMinutes: { urgent: 60, high: 180, normal: 480, low: 2880 },
     escalateFactor: 2, // overdue by this many times the allowed time: the manager is told
     crossCover: {}, // e.g. { maintenance: ['front_desk'] } lets front desk volunteers take maintenance jobs
+    // How a new job finds its person (pack 23). mode is the hotel's; byDepartment overrides it for one department.
+    // remindMinutes: nobody tapped On it this long after the post went out -> a reminder post is DRAFTED;
+    // escalate: twice that long -> the manager is asked (an item in Needs checking). Nothing is ever sent by itself.
+    // autoNotices: "Maria is on it" notices go out without a per-message approval ONLY while a named owner or manager
+    // has switched this on (their standing approval, kept with their id), only to the chosen staff group, never in
+    // quiet hours. Off by default: every notice waits as a draft.
+    assignment: { mode: 'first_tap', byDepartment: {}, remindMinutes: 5, escalate: true, autoNotices: { on: false, by: null, at: null } },
+    // Drafts to staff chats in these hours (the hotel's own clock) need a second tap to approve.
+    quietHours: { start: '22:00', end: '07:00' },
   };
+}
+
+// How tickets are assigned (Settings > Nudge rules). Changeable any time, and per department.
+export const ASSIGN_MODES = {
+  first_tap: { label: 'First to tap On it', hint: 'Nudge posts the job to the staff chat with an On it link. Whoever taps first is doing it.' },
+  manager: { label: 'Manager assigns', hint: 'Nothing is posted. New jobs wait for you to choose someone.' },
+  auto: { label: 'Auto by department and area', hint: 'Nudge gives it to someone on shift in that department, fewest open jobs first, nearest first when it is a tie. The post tells them.' },
+  round_robin: { label: 'Round robin', hint: 'Nudge takes turns through the people on shift in that department. The post tells them.' },
+};
+export function assignModeFor(policy, department) {
+  const a = policy?.assignment || {};
+  const own = department ? a.byDepartment?.[department] : null;
+  const m = own && ASSIGN_MODES[own] ? own : a.mode;
+  return ASSIGN_MODES[m] ? m : 'first_tap';
+}
+
+const minutesOf = (hhmm) => { const [h, m] = String(hhmm || '').split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
+// Is `at` inside the hotel's quiet hours (its own wall clock, `wallOf(at)` -> { h, mi })? Overnight ranges allowed.
+export function inQuietHours(policy, wallClock) {
+  const q = policy?.quietHours;
+  const s = minutesOf(q?.start); const e = minutesOf(q?.end);
+  if (s == null || e == null || s === e) return false;
+  const now = wallClock.h * 60 + wallClock.mi;
+  return s < e ? now >= s && now < e : now >= s || now < e;
 }
 
 export const isLocked = (key) => !!AUTOMATION.find((a) => a.key === key)?.locked;

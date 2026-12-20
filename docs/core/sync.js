@@ -4,7 +4,7 @@
 //   snapshot(s)      what was loaded (or last saved), to diff against
 //   diff(base, s)    what changed since -> the `changes` argument of apply_changes(pid, base_rev, changes)
 // No I/O here.
-import { defaultPolicy } from './policy.js?v=22';
+import { defaultPolicy } from './policy.js?v=23';
 
 // Timestamps come back from Postgres as "2026-12-19T22:28:50.123+00:00"; the engine compares ISO "Z" strings.
 export const isoZ = (v) => {
@@ -26,6 +26,8 @@ export function mergePolicy(p) {
     confidence: { ...d.confidence, ...(x.confidence || {}) },
     slaMinutes: { ...d.slaMinutes, ...(x.slaMinutes || {}) },
     crossCover: { ...(x.crossCover || {}) },
+    assignment: { ...d.assignment, ...(x.assignment || {}), byDepartment: { ...(x.assignment?.byDepartment || {}) }, autoNotices: { ...d.assignment.autoNotices, ...(x.assignment?.autoNotices || {}) } },
+    quietHours: { ...d.quietHours, ...(x.quietHours || {}) },
   };
 }
 

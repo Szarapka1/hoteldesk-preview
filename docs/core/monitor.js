@@ -1,10 +1,11 @@
 // monitor.js: scheduled code, not a model. Runs every few minutes over the OPEN tickets only (never the chat):
 // overdue jobs, jobs nobody has, escalation to the manager, chat connections that dropped, and follow-up drafts.
 // It never completes, cancels or reassigns anything: silence is never completion.
-import { ACTIVE_STATES } from './tickets.js?v=22';
-import { isAutomatic } from './policy.js?v=22';
-import { locationLabel } from './locations.js?v=22';
-import { createDraft } from './outbox.js?v=22';
+import { ACTIVE_STATES } from './tickets.js?v=23';
+import { isAutomatic, assignModeFor } from './policy.js?v=23';
+import { draftPost, POST_KINDS } from './conversation.js?v=23';
+import { locationLabel } from './locations.js?v=23';
+import { createDraft } from './outbox.js?v=23';
 
 const iso = (d) => new Date(d).toISOString();
 const mins = (a, b) => (new Date(b) - new Date(a)) / 60000;
@@ -44,6 +45,31 @@ function followUp(s, t, person, now, kind) {
   return d;
 }
 
+// First to tap On it (pack 23): the post went out (approved, or sent by the Bridge) and nobody has tapped On it.
+// After remindMinutes a reminder post is DRAFTED (a person approves it, like every message); after twice that the
+// manager is asked to choose someone (an item in Needs checking). Nothing here sends anything.
+function onItReminder(s, t, now, push) {
+  const A = s.policy.assignment || {};
+  const every = Math.max(1, Number(A.remindMinutes) || 5);
+  const out = s.outbox.filter((m) => m.ticketId === t.id && POST_KINDS.has(m.kind) && ['approved', 'sent'].includes(m.state)).sort((a, b) => String(a.sentAt || a.approvedAt).localeCompare(String(b.sentAt || b.approvedAt)));
+  const last = out[out.length - 1];
+  if (!last) return;
+  const since = mins(last.sentAt || last.approvedAt, now);
+  const pending = s.outbox.some((m) => m.ticketId === t.id && POST_KINDS.has(m.kind) && m.state === 'draft');
+  if (since >= every && last.kind !== 'claim_reminder' && !pending) {
+    const d = draftPost(s, t, { at: now, kind: 'claim_reminder', force: true });
+    if (d) push({ type: 'reminder_draft', draftId: d.id, ticketId: t.id });
+  }
+  const sinceFirst = mins(out[0].sentAt || out[0].approvedAt, now);
+  if (A.escalate !== false && sinceFirst >= 2 * every) {
+    const title = `Nobody tapped On it: ${t.title}`;
+    const detail = `Posted to the staff chat ${Math.round(sinceFirst)} min ago and nobody has taken it. Choose someone, or approve the reminder post.`;
+    const had = s.attention.find((a) => a.key === `unassigned|${t.id}` && a.status === 'open');
+    if (had && had.title !== title) Object.assign(had, { title, detail }); // an earlier "nobody has it" item now says why
+    else push(flag(s, { type: 'unassigned', key: `unassigned|${t.id}`, ticketId: t.id, title, detail, options: ['assign'] }, now));
+  }
+}
+
 // Returns the items it added. Safe to run as often as you like: each item appears once while it is open.
 export function monitor(s, now = new Date()) {
   const added = [];
@@ -53,8 +79,10 @@ export function monitor(s, now = new Date()) {
   for (const t of s.tickets) {
     if (!ACTIVE_STATES.has(t.state)) continue;
     if (t.waiting) continue; // waiting for a part, the guest...: a person said so, Nudge does not chase it
+    if (!t.assignee && !t.archivedAt && assignModeFor(P, t.department) === 'first_tap') onItReminder(s, t, now, push);
     if (isAutomatic(P, 'overdue')) {
-      if (!t.assignee && mins(t.createdAt, now) >= P.unassignedMinutes) {
+      const offered = assignModeFor(P, t.department) === 'first_tap' && s.outbox.some((m) => m.ticketId === t.id && POST_KINDS.has(m.kind) && ['approved', 'sent'].includes(m.state));
+      if (!t.assignee && !offered && mins(t.createdAt, now) >= P.unassignedMinutes) { // posted for On it: its reminders below ask instead
         push(flag(s, { type: 'unassigned', key: `unassigned|${t.id}`, ticketId: t.id, title: `Nobody has ${t.title}`, detail: `Unassigned for ${Math.round(mins(t.createdAt, now))} min.`, options: ['assign'] }, now));
       }
       const due = dueAt(t, P);
@@ -72,7 +100,7 @@ export function monitor(s, now = new Date()) {
     }
   }
   // Chat connections: warn the manager when updates stop arriving.
-  for (const c of s.connections || []) {
+  for (const c of (s.connections || []).filter((x) => x.kind !== 'group')) { // the staff group entry is where posts go, not a link
     const quiet = c.lastSeen ? mins(c.lastSeen, now) : Infinity;
     const down = c.status === 'down' || c.status === 'logged_out' || c.status === 'paused' || quiet > (c.offlineMinutes || 10);
     if (down) {

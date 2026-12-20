@@ -3,33 +3,37 @@
 // Signed out it runs the clearly labelled DEMO hotel kept in this browser (on the demo clock). Signed in it runs the
 // person's own hotel from its database (js/data.js), on the real clock in the hotel's time zone, with what their role
 // allows (core/access.js).
-import * as data from './data.js?v=22';
-import { icon, logoMark } from './icons.js?v=22';
+import * as data from './data.js?v=23';
+import { icon, logoMark } from './icons.js?v=23';
 import {
   ctx, esc, $, ago, hhmm, dayTime, me, may, mayWork, managesHotel, isPerson, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
   thumb, photoOf, hydratePhotos, emptyState, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate, bridgeStatus, bridgeSends,
-  isHeld, WAIT_WORDS,
-} from './shell.js?v=22';
-import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=22';
-import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=22';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=22';
-import { loadPlan, planBanner, planReturn } from './plan.js?v=22';
+  isHeld, WAIT_WORDS, prioChip, testChip, sourceWords,
+} from './shell.js?v=23';
+import { messageCard, draftsWaiting, approve as approveMsg, reject as rejectMsg, retry as retryMsg, postJob, copyBody, postLine, forTextarea, fromTextarea, quietNow, quietWords } from './messages.js?v=23';
+import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=23';
+import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=23';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=23';
+import { loadPlan, planBanner, planReturn } from './plan.js?v=23';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention,
   setWaiting, endWaiting, WAIT_REASONS, locationHistory, openAttention, ticketById, archiveTicket,
-} from '../core/conversation.js?v=22';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=22';
-import { draftFromManager, confirmDraft } from '../core/create.js?v=22';
-import { prepareHandover } from '../core/handover.js?v=22';
-import { handSendLinks } from '../core/channels.js?v=22';
-import { createDraft, approve } from '../core/outbox.js?v=22';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=22';
-import { locationLabel, extractLocation } from '../core/locations.js?v=22';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=22';
-import { authStorage } from './session.js?v=22';
-import { readPhoto, photoBlob } from './photo.js?v=22';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=22';
+  claimedBy, POST_KINDS, staffGroup, chatLangs,
+} from '../core/conversation.js?v=23';
+import { assignModeFor } from '../core/policy.js?v=23';
+import { postBody } from '../core/claimtext.js?v=23';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=23';
+import { draftFromManager, confirmDraft } from '../core/create.js?v=23';
+import { prepareHandover } from '../core/handover.js?v=23';
+import { handSendLinks } from '../core/channels.js?v=23';
+import { createDraft, approve } from '../core/outbox.js?v=23';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=23';
+import { locationLabel, extractLocation } from '../core/locations.js?v=23';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=23';
+import { authStorage } from './session.js?v=23';
+import { readPhoto, photoBlob } from './photo.js?v=23';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=23';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -97,6 +101,8 @@ function nudgeLine(e) {
     case 'recurring_fault': return `flagged a recurring fault in ${what}`;
     case 'photo_attached': return `logged a photo on ${what}`;
     case 'room_status': return `updated ${e.detail.replace(/: \w+ -> /, ' to ')}`;
+    case 'claimed': return `recorded ${t?.assignee ? first(actorName(t.assignee)) : 'someone'} on ${what} (said "on it")`;
+    case 'drafted_post': return `drafted a staff chat post for ${what}`;
     default: return e.action.startsWith('flagged_') ? `flagged ${e.detail}` : `${e.action.replace(/_/g, ' ')} ${what || ''}`;
   }
 }
@@ -141,7 +147,7 @@ function jobRow(t) {
   const s = S();
   const lu = lastUpdate(s, t);
   return `<tr data-act="open-ticket" data-id="${t.id}" tabindex="0" class="${ui.sel === t.id && isWide() ? 'sel' : ''}">
-    <td class="c-rt"><div class="rt"><b>${esc(where(t))}</b><span>${esc(taskOf(t))}</span></div></td>
+    <td class="c-rt"><div class="rt"><b>${esc(where(t))}</b><span>${esc(taskOf(t))}</span><span class="chips-mini">${prioChip(t)}${testChip(t)}</span></div></td>
     <td class="c-who">${t.assignee ? `<span class="who-cell">${avatar(t.assignee, 26)}${esc(first(actorName(t.assignee)))}</span>` : '<span class="muted">Unassigned</span>'}</td>
     <td class="c-st"><div class="st-cell">${statusPill(s, t)}</div></td>
     <td class="c-last"><div class="lastup">${lu.photo ? thumb(t) : ''}<div><div class="q">${lu.by ? '“' + esc(lu.text) + '”' : esc(lu.text)}</div><small>${lu.by ? esc(first(lu.by)) + ' · ' : ''}${ago(lu.at)}</small></div></div></td>
@@ -151,7 +157,9 @@ function jobRow(t) {
 function viewBoard() {
   const s = S();
   const open = tabTickets('open');
-  const waiting = waitingTickets().length;
+  const drafts = draftsWaiting(s);
+  // Waiting for approval: jobs that need your yes (including a message about them waiting) and messages about no job.
+  const waiting = waitingTickets().length + drafts.filter((m) => !m.ticketId).length;
   const held = heldTickets().length;
   const checking = checkingItems(s);
   const today = todayCounts(s);
@@ -174,6 +182,7 @@ function viewBoard() {
     <span class="txt">${countWords(today)} · <button type="button" class="linkbtn strip-link" data-act="needs">${checking.length} issue${checking.length === 1 ? '' : 's'} need${checking.length === 1 ? 's' : ''} checking</button></span>
     ${latest ? `<span class="just">${icon('check')} ${Date.now() - new Date(latest.at) < 120000 ? 'Just now' : ago(latest.at)}: ${esc(nudgeLine(latest))}</span>` : ''}
   </section>
+  ${drafts.length ? `<button type="button" class="msg-wait" data-act="messages" aria-label="${drafts.length} message${drafts.length === 1 ? '' : 's'} waiting for approval: open them">${icon('chat')}<span><b>${drafts.length} message${drafts.length === 1 ? '' : 's'} waiting for approval</b><small>${managesHotel() ? 'Approve &amp; queue or reject each one. Nothing is sent before you do.' : 'The owner or a manager approves them.'}</small></span><span class="go">Open</span></button>` : ''}
   <div class="split">
     <div>
       <div class="board-tools">
@@ -223,6 +232,7 @@ function timelineFor(t) {
   const s = S();
   const items = [];
   const who = (by) => (by === 'nudge' ? 'Nudge' : actorName(by));
+  let lastClaim = null;
   // The manager's own assignment is part of "Manager created ticket"; recurring faults show on the Rooms page.
   for (const e of t.events) {
     const auto = e.by === 'nudge' || e.auto;
@@ -230,7 +240,14 @@ function timelineFor(t) {
     const m = e.messageId ? s.messages[e.messageId] : null;
     let title = '';
     let sub = '';
-    if (e.type === 'created') { title = auto || t.source !== 'manager' ? 'Nudge created ticket' : 'Manager created ticket'; sub = auto && m ? `From ${first(m.fromName)}'s message in the staff chat` : t.source === 'manager' ? `${actorName(e.by)} in Turndown` : ''; }
+    if (e.type === 'created') { title = auto || t.source !== 'manager' ? 'Nudge created ticket' : 'Manager created ticket'; sub = auto && m ? (m.source === 'web' ? `From ${first(m.fromName)}'s report (staff report link)` : m.source === 'import' ? `From an imported line (${first(m.fromName)})` : `From ${first(m.fromName)}'s message on ${sourceWords(s, m)}`) : t.source === 'manager' ? `${actorName(e.by)} in Turndown` : ''; }
+    else if (e.claim && e.type === 'state' && e.to === 'assigned') { title = `${actorName(e.assignee)} is on it`; sub = e.claim === 'chat' ? `Said "on it" in the staff chat${m?.text ? `: “${m.text}”` : ''}` : 'Tapped On it'; lastClaim = e.at; }
+    else if (e.claim && e.type === 'state' && e.to === 'in_progress') { if (lastClaim === e.at) continue; title = `${actorName(e.by === 'nudge' ? t.assignee : e.by)} is on it`; sub = e.claim === 'chat' ? 'Said "on it" in the staff chat: in progress' : 'Tapped On it: in progress'; }
+    else if (e.claim && e.type === 'note') { title = `${actorName(e.by === 'nudge' ? t.assignee : e.by)} is on it`; sub = e.claim === 'chat' ? 'Said "on it" in the staff chat' : 'Tapped On it'; }
+    else if (e.handoff) { const why = { closer: 'someone is closer', break: 'on a break', busy: 'too busy', other: 'other reason' }[e.handoff.reason]; title = e.handoff.to ? `${actorName(e.handoff.from)} handed it to ${actorName(e.handoff.to)}` : `${actorName(e.handoff.from)} handed it back`; sub = [why ? `Why: ${why}` : '', e.handoff.to ? `Waiting for ${first(actorName(e.handoff.to))} to tap On it` : 'Back to unassigned: a new post waits for your approval'].filter(Boolean).join('. '); }
+    else if (e.swap && e.type === 'state') continue;
+    else if (e.swap && e.type === 'reassigned') { title = `${actorName(e.swap.to)} swapped with ${actorName(e.swap.from)}`; sub = e.swap.take && e.swap.take !== t.id ? `${first(actorName(e.swap.from))} takes ${ticketNo(ticketById(s, e.swap.take) || {}) || 'their job'}` : e.swap.take ? `In return for ${ticketNo(ticketById(s, e.swap.take) || {}) || 'another job'}` : 'Agreed on their own phone'; }
+    else if (e.swap && e.type === 'note') { title = e.swap.declined ? `${actorName(e.swap.declined)} said no to a swap` : `${actorName(e.by)} asked ${actorName(e.swap.offered)} to swap`; sub = e.swap.declined ? 'Nothing changed' : 'Nothing changes until they say yes'; }
     else if (e.type === 'photo') { const fromStaff = m && m.from && s.staff.some((x) => x.id === m.from); title = fromStaff && (t.source === 'manager' || t.messageIds[0] !== m.id) ? 'Worker replied with photo' : fromStaff ? 'Worker reported with photo' : 'Photo logged as evidence'; sub = m ? `${first(m.fromName)}${m.text ? ': “' + m.text + '”' : ''}` : ''; }
     else if (e.type === 'state') {
       const to = { assigned: `Assigned to ${actorName(e.assignee)}`, accepted: 'Status set to Accepted', in_progress: 'Status set to In progress, work acknowledged', done: 'Status set to Completed', verified: 'Signed off', open: 'Back to unassigned', cancelled: 'Cancelled' }[e.to] || e.to;
@@ -253,9 +270,9 @@ function timelineFor(t) {
     items.push({ at: e.at, title, sub, cls: auto ? 'nudge' : isPerson(e.by) ? 'mgr' : '', rank: e.type === 'created' ? 0 : e.type === 'photo' ? 2 : 3 });
   }
   for (const d of s.outbox.filter((x) => x.ticketId === t.id)) {
-    if (d.by === 'nudge') items.push({ at: d.createdAt, title: 'Nudge drafted a message', sub: `To ${d.toName}: waiting for your approval`, cls: 'nudge', rank: 1 });
+    if (d.createdBy === 'nudge') items.push({ at: d.createdAt, title: POST_KINDS.has(d.kind) ? 'Nudge drafted a staff chat post' : d.kind === 'claim_notice' ? 'Nudge drafted a notice for the staff chat' : 'Nudge drafted a message', sub: `To ${d.toName || 'staff'}${d.state === 'draft' ? ': waiting for your approval' : ''}`, cls: 'nudge', rank: 1 });
     if (d.approvedAt) items.push({ at: d.approvedAt, title: `Outgoing message approved${d.approvedBy && isPerson(d.approvedBy) ? ` by ${actorName(d.approvedBy)}` : ''}`, sub: s.demo ? `To ${first(d.toName)} (demo: nothing is ever sent)` : d.state === 'sent' ? `To ${d.toName}` : `To ${d.toName || 'the next shift'}. Not sent by Turndown${d.state === 'failed' ? ': the Bridge could not send it' : ' yet'}.`, cls: 'mgr', rank: 1 });
-    if (d.sentAt && d.state === 'sent') items.push({ at: d.sentAt, title: 'Message sent by the Bridge', sub: `To ${d.toName} on WhatsApp`, cls: 'nudge', rank: 1 });
+    if (d.sentAt && d.state === 'sent') items.push({ at: d.sentAt, title: `Sent via WhatsApp at ${hhmm(d.sentAt)}`, sub: `To ${d.toName}, by the hotel's Bridge`, cls: 'nudge', rank: 1 });
   }
   // Same minute: created, then the message, then the worker's photo, then what Nudge changed.
   items.sort((a, b) => a.at.slice(0, 16).localeCompare(b.at.slice(0, 16)) || a.rank - b.rank || a.at.localeCompare(b.at));
@@ -269,6 +286,9 @@ function ticketPanel(t) {
   const sender = lastMsg?.from ? s.staff.find((x) => x.id === lastMsg.from) : null;
   const photo = t.photos[t.photos.length - 1];
   const drafts = s.outbox.filter((m) => m.ticketId === t.id);
+  const doer = claimedBy(t);
+  const offered = !doer && ACTIVE(t) && t.assignee && t.claim?.staffId === t.assignee && ['handoff', 'swap'].includes(t.claim.via) ? t.claim : null;
+  const mayPost = work0(t) && managesHotel() && ACTIVE(t) && !t.assignee && !t.waiting && !s.outbox.some((m) => m.ticketId === t.id && POST_KINDS.has(m.kind) && m.state === 'draft');
   const att = openAttention(s).filter((a) => a.ticketId === t.id);
   const editing = ui.editing === t.id;
   const staffOpts = s.staff.filter((x) => x.department !== 'management' && !x.archivedAt).map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(DEPARTMENTS[x.department].label)}</option>`).join('');
@@ -296,14 +316,18 @@ function ticketPanel(t) {
       <label>Reason<input type="text" id="done-reason-${t.id}" data-done-reason maxlength="200" placeholder="e.g. I fixed it myself; guest no longer needs it"></label>
       <div class="row" style="margin-top:10px"><button class="btn small" data-act="complete-confirm" data-id="${t.id}">${icon('check')} Mark complete</button><button class="btn small ghost" data-act="complete" data-id="${t.id}">Cancel</button></div></div>` : '';
   const fromLine = lastMsg
-    ? `From: ${lastMsg.source === 'web' ? 'Staff report link' : lastMsg.source === 'import' ? 'Imported' : 'Authorised chat'} (${sender ? (sender.department === 'management' ? 'Manager' : 'Worker') : 'Sender'}, ${esc(first(lastMsg.fromName))})`
+    ? `From: ${esc(sourceWords(s, lastMsg))} (${sender ? (sender.department === 'management' ? 'Manager' : 'Worker') : 'Sender'}, ${esc(first(lastMsg.fromName))})`
     : `From: Turndown (${esc(t.reporterName || 'Manager')}, ${esc(ROLE_WORD[s.users.find((u) => u.id === t.reporter)?.role] || 'manager')})`;
   return `<div class="tp">
-    <div class="spread"><h2>${esc(where(t))} · ${esc(taskOf(t))}</h2><span class="row tight">${statusPill(s, t)}</span></div>
+    <div class="spread"><h2>${esc(where(t))} · ${esc(taskOf(t))}</h2><span class="row tight">${testChip(t)}${statusPill(s, t)}</span></div>
     <dl class="kv">
       <dt>Assigned to</dt><dd>${t.assignee ? `<span class="who-cell">${avatar(t.assignee, 22)}${esc(actorName(t.assignee))}</span>` : 'Unassigned'}</dd>
+      <dt>Priority</dt><dd>${prioChip(t)}${t.no ? ` <small class="muted">${esc(ticketNo(t))}</small>` : ''}</dd>
       <dt>Department</dt><dd>${t.department ? esc(DEPARTMENTS[t.department].label) : 'Not sure yet'}</dd>
     </dl>
+    ${doer ? `<p class="note ok small claim-line">${icon('check')} <span><b>${esc(actorName(doer))} is on it</b> since ${esc(hhmm(t.claim.at))}<br><small class="muted">${t.claim.via === 'chat' ? 'Said "on it" in the staff chat.' : t.claim.via === 'swap' ? 'Swapped it on their own phone.' : 'Tapped On it in the staff chat post.'} They can hand it off from the same link.</small></span></p>` : ''}
+    ${offered ? `<p class="note info small claim-line">${icon('clock')} <span><b>Handed to ${esc(actorName(t.assignee))}</b>${offered.from ? ' by ' + esc(actorName(offered.from)) : ''}<br><small class="muted">Waiting for ${esc(first(actorName(t.assignee)))} to tap On it.</small></span></p>` : ''}
+    ${postLine(t)}
     ${photo ? `<figure class="photo-big">${photoOf(t, photo, { cls: 'dphoto', alt: `${photo.purpose === 'completion' ? 'Completion photo' : 'Photo'} from ${first(photo.byName || actorName(photo.by))}, ${dayTime(photo.at)}` })}</figure>` : ''}
     <div class="from">${icon('chat')} ${fromLine}</div>
     ${lastMsg && (lastMsg.text || lastMsg.photo) ? `<div class="reply">${lastMsg.text ? esc(lastMsg.text) : `${icon('camera')} Photo`}<small>Latest reply · ${esc(lastMsg.fromName)} · ${ago(lastMsg.at)}${lastMsg.extract?.language && lastMsg.extract.language !== 'en' ? ' · ' + LANG_NAMES[lastMsg.extract.language] : ''}</small></div>` : ''}
@@ -315,6 +339,7 @@ function ticketPanel(t) {
       <button class="btn small ghost" data-act="reassign-toggle" data-id="${t.id}" ${ACTIVE(t) ? '' : 'disabled'}>${t.assignee ? 'Reassign' : 'Assign'}</button>
       ${waitBtn}${third}
     </div>${waitForm}${doneForm}` : `<p class="muted small">${me().role === 'viewer' ? 'View only: you can see this job but not change it.' : 'This job belongs to another department: you can see it but not change it.'}</p>`}
+    ${mayPost ? `<button type="button" class="btn small ghost tp-post" data-act="post-claim" data-id="${t.id}">${icon('chat')} Post On it to the staff chat</button>` : ''}
     ${work && !editing && t.state !== 'cancelled' ? `<button type="button" class="linkbtn small tp-fix" data-act="edit" data-id="${t.id}">Correct details${ACTIVE(t) ? ' or cancel' : ''}</button>` : ''}
     ${work && t.state === 'cancelled' && managesHotel() && ui.removeAsk !== t.id ? `<button type="button" class="linkbtn small tp-fix" data-act="remove-ask" data-id="${t.id}">Remove ticket…</button>` : ''}
     ${t.archivedAt ? `<p class="note info small" data-removed>${icon('undo')} Removed from lists ${esc(dayTime(t.archivedAt))}${t.archivedBy ? ' by ' + esc(actorName(t.archivedBy)) : ''}. History kept: the timeline below, the activity log and the export still have it.</p>` : ''}
@@ -327,14 +352,16 @@ function ticketPanel(t) {
       <label>Department ${sel('department', [['', 'None'], ...Object.entries(DEPARTMENTS).map(([k, v]) => [k, v.label])], t.department || '')}</label>
       <label>Priority ${sel('priority', Object.entries(PRIORITY_LABEL), t.priority)}</label>
       <label class="check"><input type="checkbox" data-fix="safety" ${t.safety ? 'checked' : ''}> <span>Safety-critical (needs a person's sign-off)</span></label>
+      <label class="check"><input type="checkbox" data-fix="test" ${t.test ? 'checked' : ''}> <span>Test data (made while trying Turndown out, not a real job)</span></label>
       <div class="row" style="margin-top:10px"><button class="btn small" data-act="save-fix" data-id="${t.id}">Save correction</button>${t.state === 'done' ? `<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>` : ''}${ACTIVE(t) ? `<button class="btn small ghost" data-act="cancel" data-id="${t.id}">Cancel ticket</button>` : ''}</div><p class="muted small">What it was before is kept in the history.</p>${managesHotel() ? (ui.removeAsk === t.id ? removeBox(t) : `<button type="button" class="linkbtn small" data-act="remove-ask" data-id="${t.id}">Remove ticket…</button>`) : ''}</div>` : ''}
     <h3>Ticket timeline</h3><ul class="timeline">${timelineFor(t)}</ul>
-    ${drafts.length ? `<h3>Messages about it</h3>${drafts.map(messageCard).join('')}` : ''}
+    ${drafts.length ? `<h3>Messages about it</h3>${drafts.map((d) => messageCard(d)).join('')}` : ''}
   </div>`;
 }
 // Remove a ticket (pack 22): a confirm step that says what happens. Owners and managers only (the database refuses
 // anyone else). A real hotel whose database has not had out/pack22-data.sql.txt yet says so and changes nothing.
 const archiveReady = () => !real() || !!S().features?.archive;
+const work0 = (t) => mayWork(t) && !t.archivedAt;
 function removeBox(t) {
   const head = `<h3 id="rm-h-${t.id}">Remove ${esc(ticketNo(t))}, ${esc(where(t))} · ${esc(taskOf(t))}?</h3>`;
   const keep = `<button class="btn small ghost" type="button" data-act="remove-ask" data-id="${t.id}">Keep it</button>`;
@@ -344,13 +371,6 @@ function removeBox(t) {
   else body = `<p class="small" id="rm-p-${t.id}"><b>Removed from lists; history kept.</b> It leaves the board, the rooms and the handover.${ACTIVE(t) ? ' It is cancelled first.' : ''} Its timeline, the activity log and the export keep everything, under your name. Nobody is told: nothing is sent.</p>
       <div class="row"><button class="btn small danger" type="button" data-act="remove" data-id="${t.id}">Remove ticket</button>${keep}</div>`;
   return `<div class="card flat fix confirm-box" role="alertdialog" aria-modal="false" aria-labelledby="rm-h-${t.id}" aria-describedby="rm-p-${t.id}">${head}${body}</div>`;
-}
-// One outgoing message and what really happened to it. "Sent" only when the Bridge acknowledged it.
-function messageCard(d) {
-  const queued = d.state === 'approved' && real() && !!ctx.queued?.has(d.id);
-  const word = { draft: 'Waiting for approval', approved: queued ? 'Approved, the Bridge sends it' : 'Approved, not sent', rejected: 'Not sent', sent: `Sent by the Bridge${d.sentAt ? ' ' + dayTime(d.sentAt) : ''}`, failed: 'Not sent: the Bridge could not send it' }[d.state] || d.state;
-  const byHand = (d.state === 'approved' && !queued) || d.state === 'failed';
-  return `<div class="card mini"><span class="pill ${d.state === 'sent' ? 'sage' : d.state === 'approved' ? 'sand' : d.state === 'failed' ? 'bad' : ''}">${esc(word)}</span><p style="margin:8px 0">${esc(d.body)}</p>${byHand && d.to ? `<small class="muted">Turndown has not sent it. Send it yourself:</small><div class="row" style="margin-top:6px">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : byHand ? '<small class="muted">Turndown has not sent it, and there is no number for it: tell them yourself.</small>' : ''}</div>`;
 }
 function openTicket(id) {
   const t = ticketById(S(), id);
@@ -423,12 +443,20 @@ function needsDrawer() {
   const s = S();
   const focus = ui.sheet?.focus || null;
   const byOrder = (a, b) => ATT_ORDER.indexOf(a.type) - ATT_ORDER.indexOf(b.type);
-  let wait = waitingItems(s).sort(byOrder);
+  // Messages waiting for approval are listed as messages (with Approve & queue / Reject), not twice as items.
+  let msgs = draftsWaiting(s);
+  const asMsg = new Set(msgs.map((m) => m.id));
+  if (focus === 'messages') {
+    return `<h2>Messages waiting for approval</h2><p class="muted">Nothing is sent before you approve it. <button class="linkbtn" data-act="needs">Show everything that needs checking</button></p>
+      <section class="drawer-sec" id="msg-list">${msgs.length ? msgs.map((d) => messageCard(d, { ticket: true })).join('') : emptyState('No message is waiting.')}</section>`;
+  }
+  let wait = waitingItems(s).filter((a) => !(a.type === 'external_message' && asMsg.has(a.draftId))).sort(byOrder);
   let check = checkingItems(s).sort(byOrder);
   let signoffs = awaitingSignoff(s);
-  if (focus) { wait = wait.filter((a) => a.ticketId === focus); check = check.filter((a) => a.ticketId === focus); signoffs = signoffs.filter((t) => t.id === focus); }
+  if (focus) { wait = wait.filter((a) => a.ticketId === focus); check = check.filter((a) => a.ticketId === focus); signoffs = signoffs.filter((t) => t.id === focus); msgs = msgs.filter((m) => m.ticketId === focus); }
   const nW = wait.length + signoffs.length;
   return `<h2>Needs checking</h2><p class="muted">What Nudge would not decide by itself. Nothing here is sent to anyone.${focus ? ' <button class="linkbtn" data-act="needs">Show everything</button>' : ''}</p>
+    ${msgs.length ? `<section class="drawer-sec"><h3>${icon('chat')} Messages waiting for approval <span class="pill">${msgs.length}</span></h3>${msgs.map((d) => messageCard(d, { ticket: !focus })).join('')}</section>` : ''}
     <section class="drawer-sec"><h3>${icon('check')} Waiting for your approval <span class="pill">${nW}</span></h3>${nW ? signoffs.map(signoffCard).join('') + wait.map(attentionCard).join('') : emptyState('Nothing waiting.')}</section>
     <section class="drawer-sec"><h3>${icon('alert')} Needs checking <span class="pill">${check.length}</span></h3>${check.length ? check.map(attentionCard).join('') : emptyState('Nothing to check.')}</section>`;
 }
@@ -646,10 +674,16 @@ function exampleNt() {
   Object.assign(n, { what: 'Fix the AC', who: 'mt1', due: toLocalInput(due.toISOString()), example: true });
   return n;
 }
+const CHAT = '@chat'; // New ticket's "first to tap On it": post the job to the staff chat instead of messaging one person
 function ntMessage(n) {
   const s = S();
-  const p = s.staff.find((x) => x.id === n.who);
   const [kind, id] = (n.loc || ':').split(':');
+  if (n.who === CHAT) {
+    const what0 = n.what.trim().replace(/[.!?]+$/, '');
+    if (!what0) return '';
+    return forTextarea(postBody({ langs: chatLangs(s), no: s.nextNo, where: n.loc ? locationLabel({ kind, id }, s.areas) : '', task: what0, priority: n.prio, kind: 'claim_post' }));
+  }
+  const p = s.staff.find((x) => x.id === n.who);
   const place = kind === 'room' ? `room ${id}` : kind === 'area' ? `the ${locationLabel({ kind, id }, s.areas)}` : '';
   let what = n.what.trim().replace(/[.!?]+$/, '');
   // No person chosen: no draft. Save ticket sends nothing, so a ready-made message would only mislead.
@@ -696,8 +730,13 @@ function viewNew(sub) {
   if (!ui.nt) ui.nt = q.get('loc') || real() ? freshNt(q.get('loc') || '') : exampleNt();
   if (q.get('loc') && !ui.nt.touched.loc && ui.nt.loc !== q.get('loc')) { ui.nt.loc = q.get('loc'); ui.nt.touched.loc = true; }
   const n = ui.nt;
+  // First to tap On it (the hotel's default): a new job is posted to the staff chat unless a person is chosen.
+  if (!n.touched.who && !n.example && !n.who && assignModeFor(s.policy, null) === 'first_tap') n.who = CHAT;
   if (!n.edited) n.msg = ntMessage(n);
   const p = s.staff.find((x) => x.id === n.who);
+  const toChat = n.who === CHAT;
+  const group = staffGroup(s);
+  const quietAsk = n.quietAsk && (toChat || p);
   const rooms = s.rooms.map((r) => `<option value="room:${r.number}" ${n.loc === 'room:' + r.number ? 'selected' : ''}>Room ${r.number}</option>`).join('');
   const areas = s.areas.map((a) => `<option value="area:${a.id}" ${n.loc === 'area:' + a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('');
   const people = Object.entries(DEPARTMENTS).filter(([k]) => k !== 'management' && may('manage', k)).map(([k, v]) => { const xs = s.staff.filter((x) => x.department === k && x.active !== false); return xs.length ? `<optgroup label="${v.label}">${xs.map((x) => `<option value="${x.id}" ${n.who === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>` : ''; }).join('');
@@ -707,8 +746,8 @@ function viewNew(sub) {
     const t = made;
     const d = n.result.draftId ? s.outbox.find((x) => x.id === n.result.draftId) : null;
     result = `<div class="card ok-card fade-in" id="nt-result" style="margin-bottom:18px"><div class="label">${icon('check')} Ticket ${ticketNo(t)} created</div>
-      <p style="margin:0 0 6px"><b>${esc(where(t))} · ${esc(taskOf(t))}</b>, ${t.assignee ? 'assigned to ' + esc(actorName(t.assignee)) : 'not assigned yet'}.</p>
-      ${d ? (n.result.queued ? `<p class="small" style="margin:0 0 8px">Message approved and handed to the hotel's Bridge, which sends it from the hotel's WhatsApp. It shows as <b>Sent</b> on the ticket only once the Bridge reports it sent.</p>` : `<p class="small" style="margin:0 0 8px">Message approved. <b>Nothing has been sent</b>: ${s.demo ? 'the demo hotel never sends messages' : 'Turndown sends nothing by itself here (no Bridge with sending switched on)'}. Send it yourself from your phone:</p>${d.to ? `<div class="row">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : `<p class="small muted" style="margin:0">${esc(actorName(t.assignee))} has no WhatsApp number in Settings: copy the message instead.</p>`}`) : '<p class="small" style="margin:0">Saved without a message. Nobody was told.</p>'}
+      <p style="margin:0 0 6px"><b>${esc(where(t))} · ${esc(taskOf(t))}</b>, ${t.assignee ? 'assigned to ' + esc(actorName(t.assignee)) : n.result.post ? 'posted for the first to tap On it' : 'not assigned yet'}.</p>
+      ${d && n.result.post ? (d.state === 'draft' ? `<p class="small" style="margin:0 0 8px">The post to the staff chat <b>waits for your approval</b> on the ticket${ui.linkFailed?.id === d.id ? ' (its On it link could not be made yet)' : ''}.</p>` : messageCard(d)) : d ? (n.result.queued ? `<p class="small" style="margin:0 0 8px">Message approved and handed to the hotel's Bridge, which sends it from the hotel's WhatsApp. It shows as <b>Sent</b> on the ticket only once the Bridge reports it sent.</p>` : `<p class="small" style="margin:0 0 8px">Message approved. <b>Nothing has been sent</b>: ${s.demo ? 'the demo hotel never sends messages' : 'Turndown sends nothing by itself here (no Bridge with sending switched on)'}. Send it yourself from your phone:</p>${d.to ? `<div class="row">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : `<p class="small muted" style="margin:0">${esc(actorName(t.assignee))} has no WhatsApp number in Settings: copy the message instead.</p>`}`) : '<p class="small" style="margin:0">Saved without a message. Nobody was told.</p>'}
       <div class="row" style="margin-top:10px"><button class="btn small" data-act="nt-open" data-id="${t.id}">Open on the board</button><button class="btn small ghost" data-act="nt-another">New ticket</button></div></div>`;
   }
   return `<a class="back" href="#board">${icon('back')} Back to board</a>
@@ -719,7 +758,7 @@ function viewNew(sub) {
         <div class="field"><label for="nt-what">What needs doing?</label><input type="text" id="nt-what" placeholder="e.g. Fix the AC" value="${esc(n.what)}" maxlength="140"></div>
         <div class="form-grid field">
           <label>Room<select id="nt-loc"><option value="">Choose…</option><optgroup label="Rooms">${rooms}</optgroup><optgroup label="Common areas">${areas}</optgroup></select></label>
-          <label>Assign to<select id="nt-who"><option value="">Nobody yet</option>${people}</select></label>
+          <label>Assign to<select id="nt-who"><option value="${CHAT}" ${toChat ? 'selected' : ''}>First to tap On it (post to the staff chat)</option><option value="" ${!n.who ? 'selected' : ''}>Nobody yet</option>${people}</select></label>
         </div>
         <div class="form-grid field">
           <label>Due<input type="datetime-local" id="nt-due" value="${esc(n.due)}"></label>
@@ -732,18 +771,21 @@ function viewNew(sub) {
       <div class="card assist">
         <h2>${icon('spark')} Nudge message assist</h2>
         <span class="label" style="margin:12px 0 0">Recipient</span>
-        <div class="recipient">${p ? `${avatar(p.id, 30)}<span><b>${esc(p.name)}</b><br><small class="muted">${esc(DEPARTMENTS[p.department].label)} · authorised WhatsApp chat</small></span>` : '<span class="muted">Choose who to assign, and Nudge writes to them.</span>'}</div>
-        ${p ? `<label for="nt-msg" style="margin-top:14px">Draft message, nothing is sent until you approve it</label>
-        <textarea id="nt-msg" rows="5" placeholder="Nudge drafts this once you say what needs doing.">${esc(n.msg)}</textarea>
-        <small class="muted">A draft only. You approve these exact words with the button below; Save ticket sends nothing. Edit them as you like.</small>` : `<p class="muted small" id="nt-nodraft" style="margin:14px 0 0">No draft message. Choose who to assign and Nudge drafts one for you to approve. Save ticket sends nothing either way.</p>`}
+        <div class="recipient">${toChat ? `<span class="avatar" style="background:var(--forest);width:30px;height:30px" aria-hidden="true">${icon('users')}</span><span><b>${esc(group?.label || 'Staff chat')}</b><br><small class="muted">${group ? 'WhatsApp group · whoever taps On it first is doing it' : 'No staff group chosen yet (Settings, Chat connection): you post it yourself'}</small></span>` : p ? `${avatar(p.id, 30)}<span><b>${esc(p.name)}</b><br><small class="muted">${esc(DEPARTMENTS[p.department].label)} · WhatsApp</small></span>` : '<span class="muted">Choose who to assign, and Nudge writes to them.</span>'}</div>
+        ${toChat || p ? `<label for="nt-msg" style="margin-top:14px">Draft message, nothing is sent until you approve it</label>
+        <textarea id="nt-msg" rows="${toChat ? 8 : 5}" placeholder="Nudge drafts this once you say what needs doing.">${esc(n.msg)}</textarea>
+        <small class="muted">A draft only. You approve these exact words with the button below; Save ticket sends nothing. Edit them as you like.${toChat ? ' [On it link] is where the link goes: it is made when you approve.' : ''}</small>` : `<p class="muted small" id="nt-nodraft" style="margin:14px 0 0">No draft message. Choose who to assign and Nudge drafts one for you to approve. Save ticket sends nothing either way.</p>`}
+        ${quietAsk ? `<p class="note warn small quiet-note" style="margin:10px 0 0">${icon('clock')} Quiet hours (${esc(quietWords())}): approve anyway? Tap the button again; the override is recorded.</p>` : ''}
         <div class="next-box"><b>What happens next</b><ol>
-          ${bridgeSends() ? `<li>Once approved, the hotel's Bridge sends it to ${p ? esc(first(p.name)) : 'them'} from the hotel's WhatsApp.</li>` : `<li>Once approved, you send it to ${p ? esc(first(p.name)) : 'them'} yourself with one tap (WhatsApp or SMS on your phone).</li>`}
+          ${toChat ? `<li>${bridgeSends() ? 'Once approved, the hotel\'s Bridge posts it in the staff chat with its On it link.' : 'Once approved, you post it in the staff chat yourself with one tap; it carries its On it link.'}</li>
+          <li>Whoever taps the green On it first is doing it: the board shows their name at once. They can hand it off from the same link.</li>
+          <li>Nobody after ${esc(String(s.policy.assignment?.remindMinutes || 5))} minutes? Nudge drafts a reminder, then asks you.</li></ol>` : `${bridgeSends() ? `<li>Once approved, the hotel's Bridge sends it to ${p ? esc(first(p.name)) : 'them'} from the hotel's WhatsApp.</li>` : `<li>Once approved, you send it to ${p ? esc(first(p.name)) : 'them'} yourself with one tap (WhatsApp or SMS on your phone).</li>`}
           <li>Nudge reads ${p ? 'the' : 'their'} reply in the staff chat and records the update on the ticket.</li>
-          <li>Anything unclear is flagged for your review.</li></ol>
+          <li>Anything unclear is flagged for your review.</li></ol>`}
           <p class="muted small" style="margin:8px 0 0">${icon('alert')} ${s.demo ? 'Demo hotel: nothing leaves this device.' : bridgeSends() ? 'Shown as Sent only once the Bridge reports it sent.' : 'Turndown sends nothing by itself until a Bridge with sending switched on is connected (Settings, Chat connection).'}</p></div>
         <div class="nt-acts">
           <button class="btn ghost two-line" type="button" data-act="nt-save">Save ticket<span class="sub">Create the ticket now, no message</span></button>
-          <button class="btn two-line" type="button" data-act="nt-send">${bridgeSends() ? 'Approve &amp; queue<span class="sub">Create the ticket; the Bridge sends this message</span>' : 'Approve, send by hand<span class="sub">Create the ticket and approve this message; you send it</span>'}</button>
+          <button class="btn two-line" type="button" data-act="nt-send">${toChat ? (bridgeSends() ? 'Approve &amp; post<span class="sub">Create the ticket; the Bridge posts it with an On it link</span>' : 'Approve &amp; post<span class="sub">Create the ticket and approve the post; you post it</span>') : bridgeSends() ? 'Approve &amp; queue<span class="sub">Create the ticket; the Bridge sends this message</span>' : 'Approve, send by hand<span class="sub">Create the ticket and approve this message; you send it</span>'}</button>
         </div>
       </div>
     </div>`;
@@ -918,14 +960,18 @@ async function createFromNew(withMessage) {
   if (!n.loc) { toast('Choose the room or area'); $('#nt-loc')?.focus(); return; }
   if (withMessage && !n.who) { toast('Choose who to assign: the message goes to them'); $('#nt-who')?.focus(); return; }
   if (withMessage && !n.msg.trim()) { toast('Write the message first'); return; }
+  const toChat = n.who === CHAT;
+  // Quiet hours (Settings > Nudge rules): a message to staff needs a second tap, and the override is recorded.
+  const quiet = withMessage && quietNow();
+  if (quiet && !n.quietAsk) { n.quietAsk = true; render(); toast(`Quiet hours (${quietWords()}). Tap the button again to approve anyway.`); return; }
   const [kind, id] = n.loc.split(':');
   const location = { kind, id };
-  const person = s.staff.find((x) => x.id === n.who) || null;
+  const person = toChat ? null : s.staff.find((x) => x.id === n.who) || null;
   const guess = draftFromManager(s, `${what} ${locationLabel(location, s.areas)}`, new Date());
   const department = person?.department || guess.department || (me().role === 'supervisor' && me().departments.length === 1 ? me().departments[0] : null);
   if (!may('manage', department || '')) { toast(`You manage ${me().departments.map((d) => DEPARTMENTS[d]?.label || d).join(', ')} jobs only: choose a person from your team.`); $('#nt-who')?.focus(); return; }
   const by = me().id;
-  const opts = { message: n.msg, priority: n.prio === 'urgent' ? 'urgent' : 'normal', deadline: fromLocalInput(n.due), task: what, withMessage };
+  const opts = { message: toChat ? (n.edited ? fromTextarea(n.msg) : null) : n.msg, priority: n.prio === 'urgent' ? 'urgent' : 'normal', deadline: fromLocalInput(n.due), task: what, withMessage, post: toChat, quiet };
   let photo = n.photo;
   creating = true;
   try {
@@ -936,16 +982,18 @@ async function createFromNew(withMessage) {
       try { await uploadPhoto(name, photoBlob(photo), await hotelDeps()); } catch (err) { toast(`The photo could not be uploaded (${err.message}). Nothing was created: try again, or remove the photo.`); return; }
       photo = { name: photo.name, path: name };
     }
-    const queued = real() && withMessage && bridgeSends() && !!person?.phone;
+    const queued = real() && withMessage && !toChat && bridgeSends() && !!person?.phone;
     const r = act(withMessage ? 'new ticket with message' : 'new ticket', (st) => {
       const d = draftFromManager(st, `${what} ${locationLabel(location, st.areas)}`, new Date());
       Object.assign(d, { location, department, title: `${what}, ${locationLabel(location, st.areas)}`, task: what });
-      return confirmDraft(st, d, { ...opts, by, at: new Date(), assignee: n.who || null, photo });
+      return confirmDraft(st, d, { ...opts, by, at: new Date(), assignee: toChat ? null : n.who || null, photo });
     });
     ui.nt = freshNt();
-    ui.nt.result = { id: r.ticket.id, draftId: r.draft?.id || null, queued };
+    ui.nt.result = { id: r.ticket.id, draftId: r.draft?.id || null, queued, post: toChat };
     render();
     window.scrollTo(0, 0);
+    // The post is created as a draft, then approved here (its On it link is signed now). If that fails it waits on the ticket.
+    if (toChat && withMessage && r.draft) { creating = false; await approveMsg(r.draft.id, { quiet }); render(); }
   } finally { creating = false; }
 }
 
@@ -963,6 +1011,13 @@ document.addEventListener('click', async (e) => {
       case 'open-ticket': e.preventDefault(); if (isWide() && route().page === 'board') closeSheet(); ui.reassign = null; ui.waitFor = null; ui.completeFor = null; ui.removeAsk = null; return openTicket(tid);
       case 'tab': ui.tab = el.dataset.tab; ui.sel = null; return render();
       case 'needs': return openNeeds(null);
+      case 'messages': return openNeeds('messages');
+      case 'msg-approve': { const box = el.closest('.msg'); return approveMsg(el.dataset.id, { quiet: el.dataset.quiet === '1', body: box?.querySelector('textarea')?.value ?? null }); }
+      case 'msg-nolink': return approveMsg(el.dataset.id, { quiet: ui.quietAsk === el.dataset.id || !quietNow(), withoutLink: true });
+      case 'msg-reject': return rejectMsg(el.dataset.id);
+      case 'msg-retry': return retryMsg(el.dataset.id);
+      case 'msg-copy': return copyBody(el.dataset.id);
+      case 'post-claim': return postJob(tid);
       case 'review': {
         const has = openAttention(s).some((x) => x.ticketId === tid) || ticketById(s, tid)?.state === 'done';
         if (has) return openNeeds(tid);
@@ -1034,7 +1089,8 @@ document.addEventListener('click', async (e) => {
         const v = (k) => root.querySelector(`[data-fix="${k}"]`);
         const [kind, id] = v('location').value.split(':');
         const task = v('task').value.trim();
-        const patch = { location: { kind, id }, department: v('department').value || null, priority: v('priority').value, safety: v('safety').checked };
+        const testNow = v('test').checked;
+        const patch = { location: { kind, id }, department: v('department').value || null, priority: v('priority').value, safety: v('safety').checked, ...(testNow !== !!ticketById(s, tid)?.test ? { test: testNow } : {}) };
         ui.editing = null;
         act('correct the ticket', (st) => {
           correct(st, tid, { ...patch, title: `${task || taskOf(ticketById(st, tid))}, ${locationLabel({ kind, id }, st.areas)}` }, { by, at: now });
@@ -1162,7 +1218,7 @@ data.subscribe((s) => { ctx.S = s; render(); });
 let demoChecks = null;
 function startDemo() {
   data.useDemo();
-  ctx.hotel = null; ctx.bridges = null; ctx.queued = null; ctx.plan = null;
+  ctx.hotel = null; ctx.bridges = null; ctx.queued = null; ctx.delivery = null; ctx.plan = null;
   setZone(null);
   ctx.S = data.load();
   monitor(ctx.S, new Date());
@@ -1279,18 +1335,20 @@ async function openSignedIn() {
 // The hotel's Bridges (heartbeat, sending switch) and which approved messages wait in the Bridge's queue. Only
 // owners and managers can read them; refreshed every minute while the page is visible.
 async function refreshBridges() {
-  if (!real() || !managesHotel()) { ctx.bridges = null; ctx.queued = null; return; }
+  if (!real() || !managesHotel()) { ctx.bridges = null; ctx.queued = null; ctx.delivery = null; return; }
   const pid = S().hotelId;
   try {
     const deps = await hotelDeps();
     const list = await rpc('network_bridges', {}, deps);
     ctx.bridges = (list || []).filter((b) => b.property_id === pid && b.name !== 'report-link');
     try {
-      const out = await select(`bridge_outbox?select=message_id,state&property_id=eq.${pid}`, deps);
-      const waiting = new Set((out || []).filter((o) => o.state === 'queued' || o.state === 'leased').map((o) => o.message_id));
-      const msgs = waiting.size ? await select(`messages?select=id,local_id&property_id=eq.${pid}&state=eq.approved`, deps) : [];
-      ctx.queued = new Set((msgs || []).filter((m) => waiting.has(m.id)).map((m) => m.local_id));
-    } catch { ctx.queued = null; }
+      // What the Bridge's queue says about each approved message: queued / leased / sent / failed (with its reason).
+      const out = (await select(`bridge_outbox?select=message_id,state,result,done_at&property_id=eq.${pid}&order=created_at.desc&limit=300`, deps)) || [];
+      const byId = new Map(out.map((o) => [o.message_id, o]));
+      const msgs = byId.size ? (await select(`messages?select=id,local_id&property_id=eq.${pid}&order=created_at.desc&limit=300`, deps)) || [] : [];
+      ctx.delivery = new Map(msgs.filter((m) => m.local_id && byId.has(m.id)).map((m) => { const o = byId.get(m.id); return [m.local_id, { state: o.state, result: o.result || '', at: o.done_at || null }]; }));
+      ctx.queued = new Set([...ctx.delivery].filter(([, v]) => v.state === 'queued' || v.state === 'leased').map(([k]) => k));
+    } catch { ctx.queued = null; ctx.delivery = null; }
     ctx.bridgesError = null;
   } catch (e) { ctx.bridgesError = e.message; }
   render();

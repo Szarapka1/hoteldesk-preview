@@ -3,21 +3,22 @@
 // staff, rooms and areas through apply_changes (js/data.js); access through set_access; the WhatsApp Bridge through
 // bridge_create_pairing / network_bridges / bridge_control; the report link through my_report_link.
 // Supervisors and view-only people see only their account and help: settings are the owner's and managers'.
-import { icon } from './icons.js?v=22';
-import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, bridgeSends, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=22';
-import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=22';
-import * as data from './data.js?v=22';
-import { clearAuth } from './session.js?v=22';
-import { rpc, select } from './hotel.js?v=22';
-import { qrSvg } from './qr.js?v=22';
-import { sameDay, shortDate, zoneLabel } from './time.js?v=22';
-import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=22';
-import { APP_ROLES, grant, revoke } from '../core/access.js?v=22';
-import { monitor } from '../core/monitor.js?v=22';
-import { connectionStatus } from '../core/channels.js?v=22';
-import { archiveStaff, restoreStaff, openJobsOf } from '../core/conversation.js?v=22';
-import { COMMON_AREAS } from '../core/locations.js?v=22';
-import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=22';
+import { icon } from './icons.js?v=23';
+import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, bridgeSends, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=23';
+import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=23';
+import * as data from './data.js?v=23';
+import { clearAuth } from './session.js?v=23';
+import { rpc, select } from './hotel.js?v=23';
+import { qrSvg } from './qr.js?v=23';
+import { sameDay, shortDate, zoneLabel } from './time.js?v=23';
+import { AUTOMATION, isAutomatic, setAutomation, ASSIGN_MODES, assignModeFor } from '../core/policy.js?v=23';
+import { CLAIM_LANGS } from '../core/claimtext.js?v=23';
+import { APP_ROLES, grant, revoke } from '../core/access.js?v=23';
+import { monitor } from '../core/monitor.js?v=23';
+import { connectionStatus } from '../core/channels.js?v=23';
+import { archiveStaff, restoreStaff, openJobsOf, staffGroup, chatLangs, STAFF_GROUP } from '../core/conversation.js?v=23';
+import { COMMON_AREAS } from '../core/locations.js?v=23';
+import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=23';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -27,6 +28,8 @@ const act = (label, fn) => data.act(label, fn);
 const pushAudit = (s, by, action, detail, at = new Date()) => s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: new Date(at).toISOString(), actor: by, auto: false, action, ticketId: null, messageId: null, detail });
 
 const staffDept = (d) => DEPARTMENTS[d]?.label || d;
+// The chat links (the demo's invented Bridge); the staff group entry (pack 23) is where posts go, not a link.
+const links = (s) => (s.connections || []).filter((c) => c.kind !== 'group');
 // Pack 22: people removed from the team (archivedAt) leave every list; their history stays.
 const onTeam = (s) => s.staff.filter((x) => !x.archivedAt);
 const archiveReady = () => !real() || !!S().features?.archive;
@@ -156,7 +159,7 @@ const PAGES = {
       <h2>Who may take over a job</h2><p class="muted">When someone in the chat says "I'll take it", Nudge hands the job over by itself only inside the job's own department. Anyone else is a suggestion you confirm. You can widen that here.</p>
       <div class="card stack-s">${pairs.map(([job, from]) => toggle(`data-cover="${job}|${from}"`, (cc[job] || []).includes(from), `${DEPARTMENTS[from].label} may take ${DEPARTMENTS[job].label.toLowerCase()} jobs`)).join('')}</div>`;
   },
-  connections: () => (real() ? bridgeCards() : demoConnections()) + inviteCard() + `
+  connections: () => (real() ? bridgeCards() : demoConnections()) + groupCard() + inviteCard() + `
       <h2>Ways to connect</h2>
       <div class="card"><h3>The Bridge, on a computer at the hotel</h3><p>A small program on an always-on office PC, mini PC or Raspberry Pi. The WhatsApp login stays in your building, encrypted; the Bridge only calls out to Turndown. No router settings. It also chooses which work chats Nudge may read: private chats are never read.</p>
         <p class="muted small">Status: the program, its database side and pairing from this page are built and tested on a test database. A one-click installer and a test on a real WhatsApp number are not done yet.</p>
@@ -170,6 +173,26 @@ const PAGES = {
         <p class="muted small" style="margin:8px 0 0">${real() ? 'This link is your hotel\'s own: a report sent from it reaches this board. Keep it to your staff: anyone with it can report a problem (30 reports per 10 minutes at most).' : 'Demo: reports from this page stay in the browser they were written in.'}</p>` : `<p class="muted">${ctx.reportTokenError ? `The link could not be read (${esc(ctx.reportTokenError)}).` : 'Reading your hotel\'s link…'}</p>`}</div>
       <div class="card"><h3>QR sticker</h3><p>Print it for the staff room and the housekeeping cart. Scanning opens the report link.</p>${link ? `<a class="btn small" href="${esc(stickerHref())}" target="_blank" rel="noopener">Open the printable sticker</a>` : ''}</div>
       <div class="card"><h3>Email and paper</h3><p><span class="pill soon">Coming soon</span> An email-in address for the hotel. Meanwhile paste emails, paper lists and call notes into <a href="#new/import">Import</a>.</p></div>`;
+  },
+  // Ticket assignment (pack 23): how a new job finds its person. Changeable any time and per department.
+  assignment: () => {
+    const p = S().policy;
+    const a = p.assignment || {};
+    const mode = assignModeFor(p, null);
+    const depts = Object.entries(DEPARTMENTS).filter(([k]) => k !== 'management');
+    const by = a.autoNotices?.on && a.autoNotices.by ? actorName(a.autoNotices.by) : null;
+    const hours = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0') + ':00');
+    const sel = (id, list, val, label) => `<label class="sr" for="${id}">${esc(label)}</label><select id="${id}" aria-label="${esc(label)}">${list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    return `<h2 style="margin-top:6px" id="assign-h">Ticket assignment</h2><p class="muted">How a new job finds its person. Change it any time; a department can have its own way.</p>
+      <div class="card stack-s" role="radiogroup" aria-labelledby="assign-h">${Object.entries(ASSIGN_MODES).map(([k, v]) => `<label class="check"><input type="radio" name="as-mode" value="${k}" ${mode === k ? 'checked' : ''}> <span><b>${esc(v.label)}</b>${k === 'first_tap' ? ' <span class="pill sage">Default</span>' : ''}<br><small class="muted">${esc(v.hint)}</small></span></label>`).join('')}</div>
+      <div class="card"><h3>By department</h3><div class="form-grid">${depts.map(([k, v]) => `<label>${esc(v.label)}${sel('as-dept-' + k, [['', 'Same as the hotel'], ...Object.entries(ASSIGN_MODES).map(([m, x]) => [m, x.label])], a.byDepartment?.[k] || '', v.label + ' assignment')}</label>`).join('')}</div></div>
+      <div class="card stack-s"><h3>When nobody taps On it</h3>
+        <label>Remind if nobody taps On it within ${sel('as-remind', [2, 5, 10, 15, 30].map((m) => [m, m + ' minutes']), a.remindMinutes || 5, 'Remind after')}</label>
+        ${toggle('data-as-escalate', a.escalate !== false, 'Then ask the manager to choose someone', { hint: 'After twice that time it shows in Needs checking. Reminders are drafts too: nothing is sent by itself.' })}</div>
+      <div class="card stack-s"><h3>Notices in the staff chat</h3>
+        ${toggle('data-as-auto', !!a.autoNotices?.on, 'Auto-post chat notices ("Maria is on it")', { hint: by ? `On: your standing approval, given by ${esc(by)}${a.autoNotices.at ? ' on ' + esc(shortDate(a.autoNotices.at)) : ''}. Only these short notices, only to the staff group the Bridge reads, never in quiet hours. Job posts and everything else still wait for you.` : 'Off (the default): every notice waits as a draft for your approval. On: a standing approval under your name for these short notices only, to the chosen staff group only, never in quiet hours.' })}</div>
+      <div class="card"><h3>Quiet hours</h3><p class="small muted" style="margin:0 0 8px">Messages to staff in these hours need a second tap to approve ("approve anyway"), and the override is kept with the message. The hotel's Bridge also holds messages overnight by itself.</p>
+        <div class="form-grid"><label>From${sel('qh-start', hours.map((h) => [h, h]), p.quietHours?.start || '22:00', 'Quiet from')}</label><label>Until${sel('qh-end', hours.map((h) => [h, h]), p.quietHours?.end || '07:00', 'Quiet until')}</label></div></div>`;
   },
   automation: () => {
     const p = S().policy;
@@ -198,7 +221,7 @@ const PAGES = {
     const since = Date.now() - 24 * 3600e3;
     const by = {};
     for (const m of Object.values(s.messages)) if (new Date(m.at) > since) by[m.chat] = (by[m.chat] || 0) + 1;
-    const conns = real() ? '' : s.connections.map((c) => { const [cls, label] = connState(c); return `<div class="card"><div class="spread"><b>${esc(c.label)}</b><span class="badge ${cls}">${label}</span></div><small class="muted">Last heard ${c.lastSeen ? ago(c.lastSeen) : 'never'}. Warns you after ${c.offlineMinutes || 10} minutes of silence from the link itself.</small></div>`; }).join('');
+    const conns = real() ? '' : links(s).map((c) => { const [cls, label] = connState(c); return `<div class="card"><div class="spread"><b>${esc(c.label)}</b><span class="badge ${cls}">${label}</span></div><small class="muted">Last heard ${c.lastSeen ? ago(c.lastSeen) : 'never'}. Warns you after ${c.offlineMinutes || 10} minutes of silence from the link itself.</small></div>`; }).join('');
     const inbox = real() ? data.status().inbox : null;
     const word = !inbox ? '' : inbox.state === 'read' ? `New messages from the Bridge and the report link are read into the board by this app every 20 seconds while an owner or manager has it open${inbox.lastRun ? ` (last ${hhmm(inbox.lastRun)})` : ''}, and by the server every minute once its scheduled job is switched on.${inbox.lastError ? ` Last problem: ${inbox.lastError}` : ''}` : inbox.state === 'checks' ? 'This app cannot read the inbox yet: the database update it needs (turndown-data-2.sql) is not applied. Messages wait safely in the inbox until it is.' : 'The owner\'s or a manager\'s app (or the server) reads new messages into the board.';
     return `<p class="muted">If updates stop arriving, the Board says so. Jobs reported in the chat meanwhile appear when it is back; staff can use the report link.</p>
@@ -301,9 +324,33 @@ function demoConnections() {
   const s = S();
   return `${HONEST}
     <h2>The link</h2>
-    ${s.connections.map((c) => { const [cls, label] = connState(c); return `<div class="card"><div class="spread"><div><b>${esc(c.label)}</b><br><small class="muted">Last heard ${c.lastSeen ? ago(c.lastSeen) : 'never'}</small></div><span class="badge ${cls}">${label}</span></div>
+    ${links(s).map((c) => { const [cls, label] = connState(c); return `<div class="card"><div class="spread"><div><b>${esc(c.label)}</b><br><small class="muted">Last heard ${c.lastSeen ? ago(c.lastSeen) : 'never'}</small></div><span class="badge ${cls}">${label}</span></div>
       <div class="row acts"><button class="btn small ghost" data-sact="conn-pause" data-id="${c.id}">${c.status === 'paused' ? 'Resume' : 'Pause'}</button><button class="btn small ghost" data-sact="conn-drop" data-id="${c.id}">${label.startsWith('Working') ? 'Demo: pretend it dropped' : 'Demo: bring it back'}</button></div></div>`; }).join('')}
     <div class="card"><h3>Pair a Bridge</h3><p style="margin:0">Demo hotel: there is nothing to pair. A signed-in owner or manager creates a one-time pairing code here for their own hotel.</p></div>`;
+}
+// Where Nudge posts jobs (pack 23): the staff WhatsApp group, chosen from the groups the Bridge reads (its allow-list:
+// the Bridge never posts anywhere else, and the database queues a group post only for such a group). Its address is the
+// group's id (120363...@g.us), never a phone number. Kept with the hotel's connections as { id: 'staff-group', kind: 'group' }.
+function groupCard() {
+  const s = S();
+  const g = staffGroup(s);
+  const langs = ui.groupLangs || chatLangs(s);
+  let pick = '';
+  if (!s.demo) {
+    const live = (ctx.bridges || []).filter((b) => !b.revoked);
+    const reading = new Set(live.flatMap((b) => (Array.isArray(b.state?.reading?.groups) ? b.state.reading.groups : [])));
+    const named = new Map(live.flatMap((b) => (Array.isArray(b.state?.groups) ? b.state.groups : []).map((x) => [x.id, x.name])));
+    const options = [...reading].map((id) => [id, named.get(id) || id]);
+    if (g && !options.some(([id]) => id === g.jid)) options.unshift([g.jid, `${g.label} (the Bridge does not read it now)`]);
+    pick = options.length ? `<label>Staff group<select id="sg-pick"><option value="">None: I post jobs by hand</option>${options.map(([id, n]) => `<option value="${esc(id)}" ${g?.jid === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`
+      : '<p class="small muted" style="margin:0">No group to choose yet: tick the work group under "Chats it reads" above and Save chats. The Bridge only posts to a group it reads.</p>';
+  }
+  return `<h2>Where Nudge posts jobs</h2><div class="card stack-s" data-group-card>
+    <p style="margin:0">New jobs are posted to the staff WhatsApp group with a green On it link, each post after your approval.</p>
+    ${g ? `<p class="small" style="margin:0">Now: <b>${esc(g.label)}</b>${s.demo ? ' <span class="pill demo">Demo</span>' : ''} <small class="muted break">${esc(g.jid)}</small></p>` : '<p class="small" style="margin:0">Now: <b>none chosen</b>. Nudge drafts posts once a group is chosen; meanwhile you can post a job by hand from its ticket.</p>'}
+    ${pick}
+    <fieldset class="chips" style="border:0;padding:0;margin:0"><legend class="small">Languages of the posts (up to 3; the claim page speaks each phone's own)</legend>${Object.entries(CLAIM_LANGS).map(([k, v]) => `<label class="chip ${langs.includes(k) ? 'on' : ''}"><input type="checkbox" class="sr" data-sg-lang="${k}" ${langs.includes(k) ? 'checked' : ''}>${esc(v)}</label>`).join('')}</fieldset>
+    <div class="row"><button class="btn small" type="button" data-sact="group-save">Save</button></div></div>`;
 }
 function inviteCard() {
   const inv = S().inviteLink || '';
@@ -394,6 +441,23 @@ export function settingsChange(e) {
       pushAudit(st, who, 'setting_changed', 'routine sign-off: ' + cats.join(', '), at);
     });
     return;
+  }
+  // Ticket assignment (pack 23)
+  const asg = (label, fn) => act(label, (st) => { const a = { ...st.policy.assignment, byDepartment: { ...(st.policy.assignment?.byDepartment || {}) } }; const detail = fn(a); st.policy = { ...st.policy, assignment: a }; pushAudit(st, who, 'setting_changed', detail, at); });
+  if (el.name === 'as-mode') { const v = el.value; asg('ticket assignment', (a) => { a.mode = v; return 'assignment: ' + ASSIGN_MODES[v].label; }); return toast(`New jobs: ${ASSIGN_MODES[v].label.toLowerCase()}.`); }
+  if (el.id?.startsWith('as-dept-')) { const d = el.id.slice(8); const v = el.value; asg('assignment by department', (a) => { if (v) a.byDepartment[d] = v; else delete a.byDepartment[d]; return `assignment ${d}: ${v ? ASSIGN_MODES[v].label : 'same as the hotel'}`; }); return toast(`${staffDept(d)}: ${v ? ASSIGN_MODES[v].label : 'same as the hotel'}.`); }
+  if (el.id === 'as-remind') { const v = +el.value; asg('On it reminder', (a) => { a.remindMinutes = v; return `remind after ${v} min`; }); return; }
+  if (el.dataset.asEscalate !== undefined) { const on = el.checked; asg('On it escalation', (a) => { a.escalate = on; return `ask the manager when nobody takes it: ${on}`; }); return; }
+  if (el.dataset.asAuto !== undefined) {
+    const on = el.checked; const me0 = me().id; const iso = at.toISOString();
+    asg('auto-post chat notices', (a) => { a.autoNotices = on ? { on: true, by: me0, at: iso } : { on: false, by: null, at: null }; return on ? 'auto-post chat notices ON (standing approval)' : 'auto-post chat notices off'; });
+    return toast(on ? 'On: your standing approval for "is on it" notices, recorded under your name.' : 'Off: every notice waits for your approval.');
+  }
+  if (el.id === 'qh-start' || el.id === 'qh-end') { const k = el.id === 'qh-start' ? 'start' : 'end'; const v = el.value; act('quiet hours', (st) => { st.policy = { ...st.policy, quietHours: { ...(st.policy.quietHours || {}), [k]: v } }; pushAudit(st, who, 'setting_changed', `quiet hours ${k} ${v}`, at); }); return; }
+  if (el.dataset.sgLang) {
+    const cur = [...document.querySelectorAll('[data-sg-lang]')].filter((x) => x.checked).map((x) => x.dataset.sgLang);
+    if (cur.length > 3) { el.checked = false; return toast('Up to three languages per post.'); }
+    ui.groupLangs = cur; el.closest('.chip')?.classList.toggle('on', el.checked); return;
   }
   if (el.name === 'so-mode') { const v = el.value; act('sign-off rule', (st) => { st.policy = { ...st.policy, signoff: { ...st.policy.signoff, mode: v } }; pushAudit(st, who, 'setting_changed', 'sign-off: ' + v, at); }); return; }
   if (el.name === 'conf') { const v = +el.value; act('how sure Nudge must be', (st) => { st.policy = { ...st.policy, confidence: { ...st.policy.confidence, act: v } }; pushAudit(st, who, 'setting_changed', 'confidence ' + v, at); }); return; }
@@ -585,6 +649,21 @@ export async function settingsClick(e) {
         });
         return toast(working ? 'Demo: pretending the link went quiet. See the warning on the Board' : 'Back to normal');
       }
+      case 'group-save': {
+        const cur = staffGroup(s);
+        const langs = [...document.querySelectorAll('[data-sg-lang]')].filter((x) => x.checked).map((x) => x.dataset.sgLang).slice(0, 3);
+        const pickEl = $('#sg-pick');
+        const jid = pickEl ? pickEl.value : cur?.jid || '';
+        if (jid && !/^[0-9]{6,30}@g\.us$/.test(jid)) return toast('That is not a WhatsApp group id.');
+        const label = pickEl ? (pickEl.selectedOptions[0]?.textContent || '').replace(/ \(the Bridge does not read it now\)$/, '') || 'Staff chat' : cur?.label || 'Staff chat';
+        act('staff group', (st) => {
+          const others = (st.connections || []).filter((c) => c.id !== STAFF_GROUP);
+          st.connections = jid ? [...others, { id: STAFF_GROUP, kind: 'group', jid, label, langs: langs.length ? langs : ['en'] }] : others;
+          pushAudit(st, who, 'setting_changed', jid ? `staff group: ${label}; posts in ${(langs.length ? langs : ['en']).join(', ')}` : 'no staff group: jobs posted by hand', now);
+        });
+        ui.groupLangs = null;
+        return toast(jid ? `Jobs are posted to ${label}, each post after your approval.` : 'No staff group: post jobs by hand from their tickets.');
+      }
       case 'save-invite': {
         const v = $('#set-invite').value.trim();
         if (v && !/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{8,}$/.test(v)) return toast('That is not a WhatsApp group invite link (it starts https://chat.whatsapp.com/)');
@@ -706,7 +785,7 @@ export const SETTINGS_KEYS = ['hotel', 'staff', 'chat', 'rules', 'safety', 'bill
 const lastReceived = (s) => { const m = Object.values(s.messages).sort((a, b) => b.at.localeCompare(a.at))[0]; if (!m) return 'Nothing yet'; return `${sameDay(m.at) ? 'Today' : shortDate(m.at)}, ${hhmm(m.at)}`; };
 export function chatStatus(s) {
   if (!s.demo) return ctx.bridges ? bridgeStatus() : ctx.bridgesError ? { state: 'unknown', label: 'Could not check', tone: 'warn' } : { state: 'unknown', label: 'Checking…', tone: 'warn' };
-  const c = s.connections[0] || {};
+  const c = links(s)[0] || {};
   return connectionStatus({ demo: true, status: c.status, lastSeen: c.lastSeen, offlineMinutes: c.offlineMinutes });
 }
 const onOff = (on) => `<span class="pill ${on ? 'sage' : ''}">${on ? 'On' : 'Off'}</span>`;
@@ -730,7 +809,7 @@ export function viewSettings() {
     card('hotel', 'hotel', 'Hotel details & room list', 'Hotel name, rooms, floors, common areas and your property system (PMS).', [['Hotel', esc(s.name)], ['Rooms', esc(roomSummary(s, { short: true }))], ...(real() ? [['Time zone', esc(zoneLabel())]] : []), ['PMS', '<span class="pill soon">Coming soon</span>']]),
     card('staff', 'users', 'Staff & assignments', 'Add staff, departments and who may take over.', [['Staff', `${onTeam(s).length} staff`], ['Teams', `${n('management')} management, ${n('housekeeping')} housekeeping, ${n('maintenance')} maintenance, ${n('front_desk')} front desk`]]),
     card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>`], ...(st.state === 'none' && !s.demo ? [['Next step', '<button type="button" class="linkbtn" data-sact="open" data-k="chat">Create pairing code</button>']] : []), ...(!s.demo && ctx.bridges ? [['Sending', sendPill(bridgeSends())]] : []), ['Last received', esc(lastReceived(s))]]),
-    card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ...(s.demo ? [['Pause', onOff((s.connections[0] || {}).status === 'paused')]] : [])]),
+    card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Assignment', esc(ASSIGN_MODES[assignModeFor(p, null)].label)], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ...(s.demo ? [['Pause', onOff((links(s)[0] || {}).status === 'paused')]] : [])]),
     card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} ${s.users.length === 1 ? 'person' : 'people'}`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
     card('billing', 'card', 'Plan and billing', 'Your plan, receipts, payment details and help.', [...planCardRows(), ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : '<span class="pill soon">Coming soon</span>']], 'Open'),
   ];
@@ -773,7 +852,7 @@ const DRAWERS = {
       + `<h2>Test with a throwaway number</h2><div class="card flat"><p style="margin:0">Before any real hotel, the Bridge must be tested on a spare WhatsApp number that nobody depends on. <b>Not done yet.</b></p></div>`
       + '<h2>Monitoring</h2>' + PAGES.monitoring() + '<h2>Backups that work without WhatsApp</h2>' + PAGES.backup();
   }],
-  rules: ['Nudge rules', () => PAGES.automation() + '<h2 style="margin-top:22px">Sign-off rules</h2>' + PAGES.signoff() + '<h2 style="margin-top:22px">When Nudge asks you</h2>' + PAGES.approvals()],
+  rules: ['Nudge rules', () => PAGES.assignment() + '<h2 style="margin-top:22px">What Nudge does by itself</h2>' + PAGES.automation() + '<h2 style="margin-top:22px">Sign-off rules</h2>' + PAGES.signoff() + '<h2 style="margin-top:22px">When Nudge asks you</h2>' + PAGES.approvals()],
   safety: ['Safety & audit', () => `<div class="card flat"><div class="spread"><div><b>Export (CSV)</b><br><small class="muted">Every ticket ${S().demo ? 'in this demo' : 'in the board\'s record'}, downloaded on this device.</small></div><button class="btn small" data-sact="export-csv">${icon('download')} Export</button></div></div>` + '<h2 style="margin-top:18px">Who can see this hotel</h2>' + PAGES.permissions() + '<h2 style="margin-top:22px">Activity log</h2>' + PAGES.activity()],
   // Owners and managers (and the demo): Plan and billing first. Supervisors and view-only people: account and help.
   billing: [() => (real() && !managesHotel() ? 'Account & help' : 'Plan and billing'), () => {

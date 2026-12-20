@@ -7,10 +7,10 @@
 // Subscribe and Manage billing open Stripe's own pages (Checkout, Customer Portal). No card detail touches Turndown.
 // Past due is a calm note for owners and managers; the board, rooms and the report link keep working for everyone.
 // The demo hotel has no plan: a labelled demo card, and no request is made.
-import { icon } from './icons.js?v=22';
-import { ctx, esc, managesHotel, toast } from './shell.js?v=22';
-import { select, request } from './hotel.js?v=22';
-import { dateWords } from './time.js?v=22';
+import { icon } from './icons.js?v=23';
+import { ctx, esc, managesHotel, toast } from './shell.js?v=23';
+import { select, request } from './hotel.js?v=23';
+import { dateWords } from './time.js?v=23';
 
 const real = () => !!ctx.S && !ctx.S.demo;
 export const PLAN_LABEL = { preview: 'Free during the preview', trialing: 'Trial', active: 'Active', past_due: 'Past due', unpaid: 'Past due', canceled: 'Cancelled', incomplete_expired: 'Cancelled', incomplete: 'Payment not finished', paused: 'Paused' };

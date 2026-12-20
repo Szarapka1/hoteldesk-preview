@@ -16,13 +16,14 @@
 //  - one hotel never sees another's data (a message for another hotel is refused)
 //
 // The functions change the state object they are given (plain JSON, so it can be stored anywhere). No I/O.
-import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=22';
-import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=22';
-import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=22';
-import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=22';
-import { repeatFaults } from './faults.js?v=22';
-import { parseDeadline } from './deadline.js?v=22';
-import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=22';
+import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=23';
+import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=23';
+import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=23';
+import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute, assignModeFor } from './policy.js?v=23';
+import { postBody, CLAIM_SLOT } from './claimtext.js?v=23';
+import { repeatFaults } from './faults.js?v=23';
+import { parseDeadline } from './deadline.js?v=23';
+import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=23';
 
 export const NUDGE = 'nudge'; // the actor id for automatic changes
 export const CONTEXT_LIMIT = 30; // message ids remembered per chat
@@ -122,7 +123,7 @@ function link(s, t, messageId) {
 
 // ------------------------------------------------------------------ reading one message
 const W = (list) => list.map((p) => normalise(p));
-const ACCEPT = W(['on it', 'on my way', 'omw', 'going now', 'heading there', 'heading up', 'i ll go', 'ill go', 'will do', 'voy', 'ya voy', 'voy ahora', 'en camino', 'j y vais', 'j arrive', 'je monte', 'estou indo', 'vou ja', 'a caminho', 'bin unterwegs', 'ich gehe hin', 'vado', 'arrivo', 'ci vado', 'sto andando']);
+const ACCEPT = W(['on it', 'on my way', 'omw', 'going now', 'heading there', 'heading up', 'i ll go', 'ill go', 'will do', 'voy', 'ya voy', 'voy ahora', 'en camino', 'j y vais', 'j arrive', 'je monte', 'estou indo', 'vou ja', 'a caminho', 'bin unterwegs', 'ich gehe hin', 'vado', 'arrivo', 'ci vado', 'sto andando', 'vado io', 'ako na', 'ako na po', 'mach ich']);
 const VOLUNTEER = W(['i can take', 'i ll take', 'ill take', 'i can do', 'i can fix', 'i ll do', 'ill do it', 'i can cover', 'leave it to me', 'i got it', 'i ve got it', 'i ll handle', 'i can handle', 'let me take', 'yo lo hago', 'lo hago yo', 'me encargo', 'yo me encargo', 'yo puedo', 'puedo hacerlo', 'je m en occupe', 'je peux le faire', 'je prends', 'je le fais', 'eu faco', 'eu posso', 'deixa comigo', 'eu cuido', 'ich mach das', 'ich mache das', 'ich ubernehme', 'ich kann das', 'lo faccio io', 'ci penso io', 'posso farlo io', 'me ne occupo']);
 const PROGRESS = W(['checking now', 'checking it now', 'checking it', 'looking at it', 'having a look', 'working on it', 'started', 'starting', 'in progress', 'waiting for', 'waiting on', 'need a part', 'need parts', 'part ordered', 'ordered', 'halfway', 'almost done', 'nearly done', 'still working', 'trabajando', 'empece', 'empezando', 'esperando', 'falta una pieza', 'pieza pedida', 'casi listo', 'j y travaille', 'en cours', 'j attends', 'commence', 'presque fini', 'trabalhando', 'comecei', 'aguardando', 'quase pronto', 'arbeite dran', 'angefangen', 'warte auf', 'teil bestellt', 'fast fertig', 'ci sto lavorando', 'iniziato', 'in corso', 'aspetto', 'pezzo ordinato', 'quasi finito']);
 const DONE = W(['done', 'fixed', 'finished', 'sorted', 'all good', 'all working', 'completed', 'repaired', 'working now', 'works now', 'working again', 'resolved', 'listo', 'lista', 'hecho', 'arreglado', 'arreglada', 'terminado', 'terminada', 'reparado', 'reparada', 'fini', 'termine', 'repare', 'reparee', 'c est fait', 'pronto', 'feito', 'consertado', 'consertada', 'resolvido', 'fertig', 'erledigt', 'repariert', 'behoben', 'fatto', 'finito', 'riparato', 'riparata', 'sistemato', 'risolto']);
@@ -134,6 +135,7 @@ const FAULTISH = W(['broken', 'not working', 'doesnt work', 'doesn t work', 'no'
 const CHATTER = /^(ok|okay|k|kk|thanks|thank you|thx|ty|gracias|merci|obrigad[oa]|danke|grazie|lol|haha+|yes|no|si|oui|sim|ja|good morning( team| all| everyone)?|morning( all)?|buenos dias|bonjour|bom dia|guten morgen|buongiorno|hello|hi( all| team)?|hola|ciao|ok thanks)[\s.!,]*([\p{Extended_Pictographic}\u2600-\u27bf\ufe0f]\s*)*$/iu;
 
 const hasAny = (norm, list) => list.some((p) => (' ' + norm + ' ').includes(' ' + p + ' '));
+const THUMBS = /^\s*(?:\u{1F44D}|\u{1F44C})[\u{1F3FB}-\u{1F3FF}]?\s*$/u;
 
 // What kind of message is it? Pure; exported for tests.
 export function classify(text, { photo = false, voice = null } = {}) {
@@ -170,8 +172,39 @@ function candidatesAt(s, loc, { includeDone = false, at }) {
   return s.tickets.filter((t) => !t.archivedAt && sameLocation(t.location, loc) && (isActive(t) || (includeDone && ['done', 'verified'].includes(t.state) && new Date(at) - new Date(t.doneAt || t.updatedAt) < 2 * DAY)));
 }
 
+// "T-1042" in a message names that job outright (the number Nudge's posts and the board show).
+export function mentionedTicket(s, text) {
+  const m = /(?:^|[^\w-])T-?(\d{3,6})\b/i.exec(String(text || ''));
+  if (!m) return null;
+  return s.tickets.find((t) => String(t.no) === m[1] && !t.archivedAt) || null;
+}
+// Jobs offered in this chat by an approved On it post a moment ago that nobody has taken yet (pack 23). A staff
+// member's "on it" or thumbs-up just after such a post answers it. (The Bridge does not pass which message a reply
+// quotes, so "a reply to the post" is read from the conversation: the post went out, then they said "on it".)
+export function openPostsIn(s, chat, at) {
+  const g = staffGroup(s);
+  const here = (m) => !chat || !g || [g.label, g.jid].includes(chat) || m.toName === chat || m.to === chat;
+  const windowMs = s.policy.contextMinutes * 60000;
+  const ids = new Set();
+  for (const m of s.outbox) {
+    if (!POST_KINDS.has(m.kind) || !['approved', 'sent'].includes(m.state) || !here(m)) continue;
+    const when = new Date(m.sentAt || m.approvedAt || 0);
+    if (new Date(at) - when < 0 || new Date(at) - when > windowMs) continue;
+    const t = ticketById(s, m.ticketId);
+    if (t && isActive(t) && !t.archivedAt && !t.waiting && (!t.assignee || t.claim?.staffId !== t.assignee)) ids.add(t.id);
+  }
+  return [...ids].map((id) => ticketById(s, id));
+}
+
 function resolveTarget(s, msg, { loc, parsed, intent, at, sender }) {
   const includeDone = intent === 'still_broken' || intent === 'done' || intent === 'photo';
+  const named = mentionedTicket(s, msg.text);
+  if (named && (isActive(named) || includeDone)) return { ticket: named, confidence: 0.95, how: 'ticket number' };
+  if ((intent === 'accept' || intent === 'volunteer') && !loc && sender) {
+    const offered = openPostsIn(s, msg.chat, at).filter((t) => mayClaim(s, sender, t) && (!t.assignee || t.assignee === sender.id));
+    if (offered.length === 1) return { ticket: offered[0], confidence: 0.85, how: 'answering the On it post' };
+    if (offered.length > 1) return { ticket: null, confidence: 0.3, how: 'several jobs were just posted', candidates: offered };
+  }
   if (msg.replyTo) {
     const m = s.messages[msg.replyTo];
     const t = m?.ticketIds?.map((id) => ticketById(s, id)).filter((x) => x && !x.archivedAt).slice(-1)[0]; // a removed job is never picked up again
@@ -227,6 +260,100 @@ export function mayTakeOver(s, person, ticket) {
   if (person.department === ticket.department) return true;
   return (s.policy.crossCover?.[ticket.department] || []).includes(person.department);
 }
+// Who may tap On it for a job: someone on the team who may take it over (any team member when the job has no department).
+export const mayClaim = (s, person, ticket) => !!person && person.active !== false && !person.archivedAt && person.department !== 'management' && (!ticket.department || mayTakeOver(s, person, ticket));
+
+// Where a job is, for "nearest first": a room's floor (digits before the last two; 1-99 = floor 1) or the area itself.
+const placeKey = (loc) => (!loc ? null : loc.kind === 'area' ? 'area:' + loc.id : /^\d+$/.test(loc.id) ? 'floor:' + (loc.id.length > 2 ? loc.id.slice(0, -2) : '1') : 'room:' + loc.id);
+// Auto by department and area: on shift in the department, fewest open jobs first; on a tie, someone already working
+// on the same floor or in the same area; then by name.
+export function pickNear(s, department, at, loc) {
+  const base = pickInDepartment(s, department, at);
+  if (!base.staffId) return base;
+  const load = (id) => s.tickets.filter((t) => t.assignee === id && isActive(t)).length;
+  const here = placeKey(loc);
+  const near = (id) => (here && s.tickets.some((t) => t.assignee === id && isActive(t) && placeKey(t.location) === here) ? 0 : 1);
+  const on = s.staff.filter((x) => x.department === department && x.active !== false && !x.archivedAt && onShift(x.shift, at, s.tz));
+  const p = [...on].sort((a, b) => load(a.id) - load(b.id) || near(a.id) - near(b.id) || a.name.localeCompare(b.name))[0];
+  return { staffId: p.id, reason: `${DEPARTMENTS[department].label.toLowerCase()} on shift, ${load(p.id)} open jobs${near(p.id) === 0 ? ', already nearby' : ''}` };
+}
+// Round robin: the people on shift in the department take turns, in name order, after whoever Nudge gave the last one to.
+export function pickRoundRobin(s, department, at) {
+  if (!department) return { staffId: null, reason: 'Turndown could not tell which department this is for' };
+  const on = s.staff.filter((x) => x.department === department && x.active !== false && !x.archivedAt && onShift(x.shift, at, s.tz)).sort((a, b) => a.name.localeCompare(b.name));
+  if (!on.length) return { staffId: null, reason: `nobody from ${DEPARTMENTS[department]?.label.toLowerCase() || department} is on shift` };
+  let last = null;
+  for (const t of s.tickets) for (const e of t.events) if (e.rr && t.department === department && (!last || e.at > last.at)) last = { at: e.at, id: e.assignee };
+  const i = last ? on.findIndex((x) => x.id === last.id) : -1;
+  const p = on[(i + 1) % on.length];
+  return { staffId: p.id, reason: `round robin in ${DEPARTMENTS[department].label.toLowerCase()}, next on shift` };
+}
+
+// ------------------------------------------------------------------ the staff chat group and the On it posts (pack 23)
+// The group Nudge posts jobs to: Settings > Chat connection keeps it in connections as
+// { id: 'staff-group', kind: 'group', jid: '120363...@g.us', label, langs: ['en', 'es'] }. The Bridge sends only to
+// groups it was told to read (its allow-list), and the database queues a group post only for such a group.
+export const STAFF_GROUP = 'staff-group';
+export const staffGroup = (s) => (s.connections || []).find((c) => c.id === STAFF_GROUP && c.kind === 'group') || null;
+export const POST_KINDS = new Set(['claim_post', 'claim_reminder', 'claim_repost']);
+export const hasClaimLink = (m) => String(m?.body || '').includes(CLAIM_SLOT);
+// The chat's languages: the group's own list, else the languages of the team (English first).
+export function chatLangs(s) {
+  const g = staffGroup(s);
+  if (g?.langs?.length) return g.langs;
+  const seen = ['en'];
+  for (const x of s.staff) if (x.active !== false && !x.archivedAt && x.lang && !seen.includes(x.lang)) seen.push(x.lang);
+  return seen.slice(0, 2);
+}
+// Draft a post that offers the job to the staff chat (with the On it link slot). Never sent by itself: a person approves
+// it, and only then is the link signed and put in. Automatic posts need a chosen group (without one there is nowhere
+// to post); a person may draft one anyway (force) and post it by hand. One open draft per job at a time.
+export function draftPost(s, t, { at = new Date(), kind = 'claim_post', by = NUDGE, force = false, body = null } = {}) {
+  const g = staffGroup(s);
+  if (!g && !force) return null;
+  const open = s.outbox.find((m) => m.ticketId === t.id && POST_KINDS.has(m.kind) && m.state === 'draft');
+  if (open) return open;
+  const who = t.assignee ? staffById(s, t.assignee) : null;
+  const text = body || postBody({ langs: chatLangs(s), no: t.no, where: locationLabel(t.location, s.areas), task: t.task || t.title.replace(/, [^,]+$/, ''), priority: t.priority, kind, assignee: kind === 'claim_post' && who ? who.name.split(' ')[0] : null });
+  const d = createDraft({ id: nextId(s, 'd'), propertyId: s.hotelId, ticketId: t.id, audience: 'staff', channel: 'whatsapp', to: g?.jid || null, toName: g?.label || 'Staff chat', kind, body: text, by, at });
+  s.outbox.push(d);
+  audit(s, { at, actor: by, action: 'drafted_post', ticketId: t.id, detail: `${kind === 'claim_reminder' ? 'reminder' : kind === 'claim_repost' ? 'repost' : 'post'} to ${d.toName}` });
+  return d;
+}
+
+// A short notice for the staff group after a claim, hand-off or swap ("Maria is on it"). A DRAFT (the claim page of a
+// real hotel makes these in the database instead: claim_ticket and friends, out/pack23-data.sql.txt).
+export function draftNotice(s, t, body, { at = new Date(), by = NUDGE } = {}) {
+  const g = staffGroup(s);
+  if (!g || !body) return null;
+  const d = createDraft({ id: nextId(s, 'd'), propertyId: s.hotelId, ticketId: t.id, audience: 'staff', channel: 'whatsapp', to: g.jid, toName: g.label, kind: 'claim_notice', body, by, at });
+  s.outbox.push(d);
+  return d;
+}
+
+// A new job finds its person by the hotel's assignment mode (per department): first to tap On it (posted, nobody
+// assigned yet), manager assigns (nothing posted; the manager is asked), auto (department, shift, load, nearest) or
+// round robin. In the last two the post tells the person, who taps On it to start or hands it off.
+function assignByMode(s, t, at, msg) {
+  const mode = assignModeFor(s.policy, t.department);
+  if (mode === 'manager') {
+    attend(s, { type: 'unassigned', key: `unassigned|${t.id}`, at, ticketId: t.id, messageId: msg.id, title: `Who should take this? ${t.title}`, detail: 'Your hotel assigns jobs by hand (Settings, Nudge rules).', options: ['assign'] });
+    return { ticket: t, pick: null };
+  }
+  if (mode === 'first_tap') {
+    draftPost(s, t, { at, kind: 'claim_post' });
+    return { ticket: t, pick: null };
+  }
+  const pick = mode === 'round_robin' ? pickRoundRobin(s, t.department, at) : pickNear(s, t.department, at, t.location);
+  if (!pick.staffId) {
+    if (!t.department) attend(s, { type: 'unassigned', key: `unassigned|${t.id}`, at, ticketId: t.id, messageId: msg.id, title: `Who should take this? ${t.title}`, detail: pick.reason, options: ['assign'] });
+    return { ticket: t, pick };
+  }
+  const next = move(s, t, 'assigned', { at, assignee: pick.staffId, note: pick.reason, messageId: msg.id });
+  if (mode === 'round_robin') next.events[next.events.length - 1].rr = true;
+  draftPost(s, ticketById(s, t.id), { at, kind: 'claim_post' });
+  return { ticket: ticketById(s, t.id), pick };
+}
 
 // ------------------------------------------------------------------ ticket creation
 function makeTitle(parsed, loc, areas) {
@@ -279,15 +406,6 @@ function addPhoto(s, t, msg, purpose, at) {
   next = addEvent(s, next, { at, type: 'photo', by: NUDGE, auto: true, messageId: msg.id, note: `${purpose === 'completion' ? 'Completion photo' : 'Photo'} from ${msg.fromName || 'staff'} (evidence, not proof)` });
   audit(s, { at, action: 'photo_attached', ticketId: t.id, messageId: msg.id, detail: purpose });
   return link(s, next, msg.id);
-}
-
-function assignNew(s, t, at, msg) {
-  const pick = pickInDepartment(s, t.department, at);
-  if (pick.staffId) return { ticket: move(s, t, 'assigned', { at, assignee: pick.staffId, note: pick.reason, messageId: msg.id }), pick };
-  if (!t.department) {
-    attend(s, { type: 'unassigned', key: `unassigned|${t.id}`, at, ticketId: t.id, messageId: msg.id, title: `Who should take this? ${t.title}`, detail: pick.reason, options: ['assign'] });
-  }
-  return { ticket: t, pick };
 }
 
 export function markRecurring(s, ticketId, at = new Date()) {
@@ -353,7 +471,9 @@ export function ingest(s, msg) {
   s.messages[rec.id] = rec;
   s.recent[rec.chat] = [...(s.recent[rec.chat] || []), rec.id].slice(-CONTEXT_LIMIT);
   const text = rec.voice?.transcript && !rec.text ? rec.voice.transcript : rec.text;
-  const c = msg._intent ? { intent: msg._intent, parsed: parseMessage(text) } : classify(text, { photo: !!rec.photo, voice: rec.voice });
+  // A thumbs-up from the team just after an On it post takes the job, like "on it" (otherwise it is only chat).
+  const thumbs = THUMBS.test(text) && !rec.photo && !!sender && openPostsIn(s, rec.chat, at).length > 0;
+  const c = msg._intent ? { intent: msg._intent, parsed: parseMessage(text) } : thumbs ? { intent: 'accept', parsed: parseMessage('') } : classify(text, { photo: !!rec.photo, voice: rec.voice });
   const parsed = c.parsed || (text ? parseMessage(text) : null);
   const loc = text ? extractLocation(text, { rooms: s.rooms.length ? s.rooms : null, areas: s.areas }) : null;
   rec.extract = { intent: c.intent, location: loc, category: parsed?.category || null, language: parsed?.language || null, priority: parsed?.priority || null };
@@ -434,10 +554,11 @@ export function ingest(s, msg) {
       }
       let t = newTicket(s, { parsed: { ...parsed, text }, loc, msg: rec, sender, at });
       if (rec.photo) t = addPhoto(s, t, rec, 'report', at);
-      const a = assignNew(s, t, at, rec);
+      const a = assignByMode(s, t, at, rec);
       t = checkRecurring(s, a.ticket, at, rec);
       const who = staffById(s, t.assignee);
-      return done(`New ticket: ${t.title}${who ? `, given to ${who.name}` : ', not assigned yet'}${t.recurring ? ' (keeps coming back)' : ''}`, t);
+      const posted = s.outbox.some((m) => m.ticketId === t.id && m.kind === 'claim_post');
+      return done(`New ticket: ${t.title}${who ? `, given to ${who.name}` : posted ? ', post for the staff chat drafted (first to tap On it)' : ', not assigned yet'}${t.recurring ? ' (keeps coming back)' : ''}`, t);
     }
 
     case 'accept':
@@ -449,6 +570,18 @@ export function ingest(s, msg) {
       }
       let t = r.ticket;
       if (!isActive(t)) return done(`Note on ${t.title} (already completed)`, t);
+      // First to tap On it (pack 23): someone on the team says "on it" to a job nobody has (or to the job given to
+      // them): they are doing it now. The same claim as the On it link, recorded by Nudge from the chat.
+      if (sender && assignModeFor(s.policy, t.department) !== 'manager' && !t.waiting && mayClaim(s, sender, t) && (!t.assignee || (t.assignee === sender.id && t.claim?.staffId !== sender.id)) && isAutomatic(P, 'progress')) {
+        t = claimTicket(s, t.id, sender.id, { at, by: NUDGE, via: 'chat', messageId: rec.id });
+        return done(`${sender.name} is on it: ${t.title}`, t);
+      }
+      // Someone already tapped On it: the first one keeps it (a hand-off or the manager moves it, never a later "on it").
+      const holder = claimedBy(t);
+      if (holder && sender && holder !== sender.id) {
+        t = addEvent(s, t, { at, type: 'note', by: NUDGE, auto: true, messageId: rec.id, note: `${sender.name} offered too; ${staffById(s, holder)?.name || 'someone'} is already on it` });
+        return done(`${sender.name} offered too: ${staffById(s, holder)?.name || 'someone'} is already on it`, t);
+      }
       if (sender && t.assignee === sender.id) {
         if (t.state === 'assigned' && isAutomatic(P, 'progress')) t = move(s, t, 'accepted', { at, by: NUDGE, note: `${sender.name}: "${short(text)}"`, messageId: rec.id, action: 'accepted' });
         return done(`${sender.name} accepted ${t.title}`, t);
@@ -577,6 +710,129 @@ export function managerAssign(s, ticketId, staffId, { by, at = new Date() } = {}
   return ticketById(s, ticketId);
 }
 
+// ------------------------------------------------------------------ On it, hand off, swap (pack 23)
+// The same rules run in three places: here (the chat's "on it", and the demo's claim page), and in the database for
+// a real hotel's claim page (claim_ticket / handoff_ticket / swap_answer in out/pack23-data.sql.txt, which lock the
+// ticket row so the first tap wins). by: who did it (the staff member on the claim page; Nudge when read from the chat).
+const HANDOFF_WORDS = { closer: 'someone is closer', break: 'on a break', busy: 'too busy', other: 'other' };
+export const HANDOFF_REASONS = Object.keys(HANDOFF_WORDS);
+const tagLast = (t, extra) => { Object.assign(t.events[t.events.length - 1], extra); return t; };
+// A job someone tapped On it for (or said "on it" to) and still has: its claim is theirs.
+// (Handed to someone, or given in a swap, but not started yet: not claimed until they tap On it.)
+export const claimedBy = (t) => (t && t.state === 'in_progress' && t.assignee && t.claim?.staffId === t.assignee ? t.assignee : null);
+
+export function claimTicket(s, ticketId, staffId, { at = new Date(), by = null, via = 'link', messageId = null } = {}) {
+  const t = ticketById(s, ticketId);
+  if (!t || t.archivedAt) throw new Error('that job is no longer on the board');
+  if (!isActive(t)) throw new Error(t.state === 'cancelled' ? 'that job was cancelled' : 'that job is already done');
+  if (t.waiting) throw new Error('that job is on hold');
+  const p = staffById(s, staffId);
+  if (!p || p.active === false || p.archivedAt) throw new Error('that person is not on the team list');
+  if (!mayClaim(s, p, t)) throw new Error(`${p.name} is not in the team for this job`);
+  const holder = claimedBy(t);
+  if (holder) throw new Error(`${staffById(s, holder)?.name || 'someone'} is already on it`);
+  if (t.assignee && t.assignee !== staffId) throw new Error(`this job is for ${staffById(s, t.assignee)?.name || 'someone else'}`);
+  const actor = by || staffId;
+  const said = via === 'chat' ? `${p.name} said "on it" in the chat` : `${p.name} tapped On it`;
+  let x = t;
+  if (x.state === 'open') x = tagLast(move(s, x, 'assigned', { at, by: actor, assignee: staffId, note: said, messageId, action: 'claimed' }), { claim: via });
+  if (x.state === 'assigned' || x.state === 'accepted') x = tagLast(move(s, x, 'in_progress', { at, by: actor, note: 'On it', messageId, action: t.state === 'open' ? 'in_progress' : 'claimed' }), { claim: via });
+  else if (t.state === 'in_progress') x = tagLast(addEvent(s, x, { at, type: 'note', by: actor, auto: actor === NUDGE, messageId, note: said }), { claim: via });
+  x = putTicket(s, { ...ticketById(s, t.id), claim: { staffId, at: iso(at), via } });
+  for (const a of s.attention) if (a.status === 'open' && a.ticketId === t.id && a.type === 'unassigned') close(s, a, actor, at, 'claimed');
+  return x;
+}
+
+// The person doing a job hands it to anyone (to: null: back to unassigned, and a new post is drafted for the
+// chat) or to a named person (assigned to them; they tap On it when they start). Every move is on the timeline.
+export function handOff(s, ticketId, { from, to = null, reason = null, at = new Date(), by = null } = {}) {
+  const t = ticketById(s, ticketId);
+  if (!t || t.archivedAt || !isActive(t)) throw new Error('that job is not open');
+  if (!from || t.assignee !== from) throw new Error('only the person doing it hands it off');
+  const why = HANDOFF_WORDS[reason] ? reason : null;
+  const a = staffById(s, from);
+  const actor = by || from;
+  let x;
+  if (to) {
+    const p = staffById(s, to);
+    if (!p || to === from) throw new Error('choose someone else on the team');
+    if (!mayClaim(s, p, t)) throw new Error(`${p.name} is not in the team for this job`);
+    x = tagLast(move(s, t, 'assigned', { at, by: actor, assignee: to, note: `${a?.name || 'They'} handed it to ${p.name}${why ? ` (${HANDOFF_WORDS[why]})` : ''}`, action: 'handed_off' }), { handoff: { from, to, reason: why } });
+    x = putTicket(s, { ...ticketById(s, t.id), claim: { staffId: to, at: iso(at), via: 'handoff', from } });
+  } else {
+    x = tagLast(move(s, t, 'open', { at, by: actor, note: `${a?.name || 'They'} handed it back${why ? ` (${HANDOFF_WORDS[why]})` : ''}`, action: 'handed_back' }), { handoff: { from, to: null, reason: why } });
+    x = putTicket(s, { ...ticketById(s, t.id), claim: null });
+    draftPost(s, x, { at, kind: 'claim_repost', force: true });
+  }
+  return ticketById(s, t.id);
+}
+
+// Two people swap: `to` takes this job (and is on it at once, since they said yes), and `from` takes `take` (one of
+// to's open jobs; optional). Only after `to` said yes on their own phone.
+export function swapJobs(s, ticketId, { from, to, take = null, at = new Date(), by = null } = {}) {
+  const t = ticketById(s, ticketId);
+  if (!t || !isActive(t) || t.assignee !== from) throw new Error('that job has moved on: nothing was swapped');
+  const other = take ? ticketById(s, take) : null;
+  if (take && (!other || !isActive(other) || other.assignee !== to)) throw new Error('their job has moved on: nothing was swapped');
+  const p = staffById(s, to); const a = staffById(s, from);
+  if (!p || !mayClaim(s, p, t)) throw new Error(`${p?.name || 'They'} cannot take this job`);
+  if (other && !mayClaim(s, a, other)) throw new Error(`${a?.name || 'You'} cannot take their job`);
+  let x = tagLast(move(s, t, 'assigned', { at, by: by || to, assignee: to, note: `${p.name} swapped with ${a?.name || 'a colleague'}`, action: 'swapped' }), { swap: { from, to, take } });
+  x = tagLast(move(s, x, 'in_progress', { at, by: by || to, note: 'On it', action: 'in_progress' }), { swap: { from, to, take } });
+  putTicket(s, { ...ticketById(s, t.id), claim: { staffId: to, at: iso(at), via: 'swap' } });
+  if (other) {
+    tagLast(move(s, other, 'assigned', { at, by: by || to, assignee: from, note: `${a?.name || 'They'} took it in a swap with ${p.name}`, action: 'swapped' }), { swap: { from: to, to: from, take: t.id } });
+    putTicket(s, { ...ticketById(s, other.id), claim: { staffId: from, at: iso(at), via: 'swap' } });
+  }
+  return ticketById(s, t.id);
+}
+
+// A person approves one outgoing message (from its card on the ticket, the board or the Needs list). link: the signed
+// On it link that replaces the slot (none: the line goes, and staff reply "on it" instead). quiet: approved inside
+// quiet hours on purpose (the second tap), kept in the message's own log. The database sets approved_by to the
+// signed-in person; the Bridge's queue picks it up only if sending is switched on.
+export function approveMessage(s, draftId, { by, at = new Date(), body = null, link = null, quiet = false } = {}) {
+  if (!by || by === NUDGE) throw new Error('a person approves messages');
+  const i = s.outbox.findIndex((m) => m.id === draftId);
+  if (i < 0) throw new Error('that message is no longer here');
+  let m = s.outbox[i];
+  if (m.state !== 'draft') throw new Error('it was already answered');
+  if (body != null && body.trim() && body.trim() !== m.body) m = editDraft(m, body, { by, at });
+  const text = m.body.includes(CLAIM_SLOT) ? (link ? m.body.split(CLAIM_SLOT).join(link) : m.body.split('\n').filter((l) => l.trim() !== CLAIM_SLOT).join('\n').split(CLAIM_SLOT).join('')) : m.body;
+  m = { ...m, body: text.trim() };
+  m = approveDraft(m, { by, role: 'manager', at });
+  if (quiet) m = { ...m, log: [...m.log, { at: iso(at), type: 'quiet_hours_override', by }] };
+  s.outbox[i] = m;
+  for (const a of s.attention) if (a.status === 'open' && a.draftId === draftId) close(s, a, by, at, 'approve');
+  audit(s, { at, actor: by, action: 'approved_message', ticketId: m.ticketId, detail: `to ${m.toName || 'staff'}${quiet ? ' (in quiet hours, approved anyway)' : ''}` });
+  return m;
+}
+export function rejectMessage(s, draftId, { by, at = new Date() } = {}) {
+  if (!by || by === NUDGE) throw new Error('a person rejects messages');
+  const i = s.outbox.findIndex((m) => m.id === draftId);
+  if (i < 0 || s.outbox[i].state !== 'draft') throw new Error('it was already answered');
+  s.outbox[i] = rejectDraft(s.outbox[i], { by, at });
+  for (const a of s.attention) if (a.status === 'open' && a.draftId === draftId) close(s, a, by, at, 'dismiss');
+  audit(s, { at, actor: by, action: 'rejected_message', ticketId: s.outbox[i].ticketId, detail: `to ${s.outbox[i].toName || 'staff'}: not sent` });
+  return s.outbox[i];
+}
+// A message the Bridge could not send is never sent again by itself: a person asks for a NEW draft (same words; an On it
+// post gets a fresh link slot) and approves that one.
+export function retryMessage(s, messageId, { by, at = new Date() } = {}) {
+  if (!by || by === NUDGE) throw new Error('a person asks for this');
+  const m = s.outbox.find((x) => x.id === messageId);
+  if (!m) throw new Error('that message is no longer here');
+  const t = m.ticketId ? ticketById(s, m.ticketId) : null;
+  if (t && POST_KINDS.has(m.kind)) {
+    if (!isActive(t) || claimedBy(t)) throw new Error('the job has moved on: no new post is needed');
+    return draftPost(s, t, { at, kind: m.kind, by, force: true });
+  }
+  const d = createDraft({ id: nextId(s, 'd'), propertyId: s.hotelId, ticketId: m.ticketId, audience: m.audience, channel: m.channel, to: m.to, toName: m.toName, kind: m.kind, body: m.body, by, at });
+  s.outbox.push(d);
+  audit(s, { at, actor: by, action: 'drafted_retry', ticketId: m.ticketId, detail: `again to ${m.toName || 'staff'}` });
+  return d;
+}
+
 export function signOff(s, ticketId, { by, at = new Date(), note = 'signed off by a manager' } = {}) {
   if (!by || by === NUDGE) throw new Error('sign-off needs a person');
   const t = ticketById(s, ticketId);
@@ -701,7 +957,8 @@ export function restoreStaff(s, staffId, { by, at = new Date() } = {}) {
 export const openJobsOf = (s, staffId) => s.tickets.filter((t) => t.assignee === staffId && isActive(t)).length;
 
 // Correct what Nudge understood. Every field change is kept, before and after.
-const CORRECTABLE = ['title', 'priority', 'department', 'category', 'location', 'deadline', 'safety'];
+// test: a job made while trying Turndown out (pack 23), shown with a Test chip; history kept like any correction.
+const CORRECTABLE = ['title', 'priority', 'department', 'category', 'location', 'deadline', 'safety', 'test'];
 export function correct(s, ticketId, patch, { by, at = new Date() } = {}) {
   const t = ticketById(s, ticketId);
   const changes = {};
@@ -809,7 +1066,7 @@ export function createFromMessage(s, msg, { by, at = new Date(), location = null
   const loc = location || extractLocation(text, { rooms: s.rooms.length ? s.rooms : null, areas: s.areas });
   let t = newTicket(s, { parsed: { ...parsed, text: text || '(voice note or photo)' }, loc, msg, sender: staffById(s, msg.from), at });
   t = addEvent(s, t, { at, type: 'note', by, note: 'created by a manager from a chat message' });
-  assignNew(s, t, at, msg);
+  assignByMode(s, t, at, msg);
   if (!msg.ticketIds.includes(t.id)) msg.ticketIds.push(t.id);
   return ticketById(s, t.id);
 }

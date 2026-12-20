@@ -1,23 +1,23 @@
 // shell.js: what every page of the Turndown manager app shares: the record (ctx.S, the demo or the hotel's own),
 // the signed-in person and what they may do, small rendering helpers, the sheet/panel and toasts.
-import { icon } from './icons.js?v=22';
-import { CATEGORY_LABELS } from '../core/parse.js?v=22';
-import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=22';
-import { DEMO_USERS } from '../core/demo.js?v=22';
-import { ACTIVE_STATES } from '../core/tickets.js?v=22';
-import { openAttention } from '../core/conversation.js?v=22';
-import { connectionStatus } from '../core/channels.js?v=22';
-import { authStorage, readJsonItem, USER_KEY } from './session.js?v=22';
-import { can } from '../core/access.js?v=22';
-import { photoUrl, cachedPhotoUrl } from './data.js?v=22';
-import { ago, hhmm, dayTime } from './time.js?v=22';
+import { icon } from './icons.js?v=23';
+import { CATEGORY_LABELS } from '../core/parse.js?v=23';
+import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=23';
+import { DEMO_USERS } from '../core/demo.js?v=23';
+import { ACTIVE_STATES } from '../core/tickets.js?v=23';
+import { openAttention } from '../core/conversation.js?v=23';
+import { connectionStatus } from '../core/channels.js?v=23';
+import { authStorage, readJsonItem, USER_KEY } from './session.js?v=23';
+import { can } from '../core/access.js?v=23';
+import { photoUrl, cachedPhotoUrl } from './data.js?v=23';
+import { ago, hhmm, dayTime } from './time.js?v=23';
 export { ago, hhmm, dayTime };
 
 export const ctx = { S: null, ui: {}, render: () => {} };
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const $ = (s, el = document) => el.querySelector(s);
-export const LANG_NAMES = { en: 'English', es: 'Spanish', fr: 'French', pt: 'Portuguese', de: 'German', it: 'Italian' };
+export const LANG_NAMES = { en: 'English', es: 'Spanish', fr: 'French', pt: 'Portuguese', de: 'German', it: 'Italian', tl: 'Tagalog' };
 export const STATE_LABEL = { open: 'Unassigned', assigned: 'Assigned', accepted: 'Accepted', in_progress: 'In progress', done: 'Completed', verified: 'Signed off', cancelled: 'Cancelled' };
 export const PRIORITY_LABEL = { urgent: 'Urgent', high: 'High', normal: 'Normal', low: 'Low' };
 export const HK_LABEL = { clean: 'Clean', dirty: 'Dirty', inspected: 'Inspected', out_of_service: 'Out of service' };
@@ -198,7 +198,21 @@ export function awaitingSignoff(s) { return s.tickets.filter((t) => t.state === 
 export const WAIT_WORDS = { part: 'Waiting for part', guest: 'Waiting for guest', contractor: 'Waiting for contractor', other: 'Waiting' };
 export const isHeld = (t) => ACTIVE(t) && !!t.waiting;
 export function isWaiting(s, t) {
-  return t.state === 'done' || openAttention(s).some((a) => a.ticketId === t.id && WAITING_TYPES.includes(a.type));
+  return t.state === 'done' || openAttention(s).some((a) => a.ticketId === t.id && WAITING_TYPES.includes(a.type))
+    || (!t.archivedAt && s.outbox.some((m) => m.ticketId === t.id && m.state === 'draft')); // a message about it waits for your yes (pack 23)
+}
+// Priority, always shown on a job (pack 23): Normal unless the words or a person said otherwise.
+const PRIO_TONE = { urgent: 'terra', high: 'peach', normal: 'outline', low: 'outline' };
+export const prioChip = (t) => `<span class="pill prio-chip ${PRIO_TONE[t.priority] || 'outline'}" data-prio="${esc(t.priority || 'normal')}">${esc(PRIORITY_LABEL[t.priority] || 'Normal')}</span>`;
+// A job made while trying Turndown out (pack 23: ticket.test).
+export const testChip = (t) => (t.test ? '<span class="pill test-chip" title="Test data, not a real job">Test</span>' : '');
+// Where a job came from, in plain words: WhatsApp (and the group's name when known), the report link, an import, Turndown.
+export function sourceWords(s, msg) {
+  if (!msg) return 'Turndown';
+  if (msg.source === 'web') return 'Staff report link';
+  if (msg.source === 'import') return 'Imported';
+  const chat = msg.chat && !/^\d{6,}@g\.us$/.test(msg.chat) ? msg.chat : null;
+  return chat ? `WhatsApp · ${chat.replace(/\s*\(WhatsApp,\s*/i, ' (')}` : 'WhatsApp'; // "Riverside staff chat (WhatsApp, demo)" says WhatsApp once
 }
 // [label, tone] for the status pill. "Sent" only when the Bridge reported it sent (a real hotel with sending on);
 // an approved message nobody has sent yet says "Approved", in the demo too (the demo never sends anything).
@@ -216,11 +230,10 @@ export function displayStatus(s, t) {
   if (s.outbox.some((m) => m.ticketId === t.id && m.state === 'approved' && m.kind === 'assignment')) return ['Approved', 'sand'];
   return ['Assigned', 'sand'];
 }
+// The status alone: the priority has its own chip beside the task (pack 23: prioChip, on every job).
 export function statusPill(s, t) {
   const [l, tone] = displayStatus(s, t);
-  // Urgent always shows; High shows on a job waiting for your approval (the board keeps other rows to one pill).
-  const prio = t.priority === 'urgent' ? '<span class="pill terra">Urgent</span>' : t.priority === 'high' && t.state === 'done' ? '<span class="pill outline">High</span>' : '';
-  return `<span class="pill ${tone}">${esc(l)}</span>${prio}`;
+  return `<span class="pill ${tone}">${esc(l)}</span>`;
 }
 // The latest thing said about a ticket in the chat (or what happened to it, when nothing was said).
 export function lastUpdate(s, t) {

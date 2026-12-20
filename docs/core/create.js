@@ -2,14 +2,14 @@
 // department, the deadline, the priority and who should do it, and writes the exact message it would send.
 // Nothing is created until the manager approves, and nothing is ever sent by Turndown: an approved message
 // gets hand-send links (the manager taps WhatsApp or SMS and sends it from their own phone).
-import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=22';
-import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js?v=22';
-import { parseDeadline } from './deadline.js?v=22';
-import { isSafetyCritical } from './policy.js?v=22';
-import { pickInDepartment, ticketById, staffById, takeTicketNo, markRecurring } from './conversation.js?v=22';
-import { createTicket, transition, ACTIVE_STATES } from './tickets.js?v=22';
-import { createDraft, approve } from './outbox.js?v=22';
-import { wall } from './tz.js?v=22';
+import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=23';
+import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js?v=23';
+import { parseDeadline } from './deadline.js?v=23';
+import { isSafetyCritical, assignModeFor } from './policy.js?v=23';
+import { pickNear, pickRoundRobin, ticketById, staffById, takeTicketNo, markRecurring, draftPost } from './conversation.js?v=23';
+import { createTicket, transition, ACTIVE_STATES } from './tickets.js?v=23';
+import { createDraft, approve } from './outbox.js?v=23';
+import { wall } from './tz.js?v=23';
 
 const iso = (d) => new Date(d).toISOString();
 const hhmm = (d, tz) => { const w = wall(d, tz); return String(w.h).padStart(2, '0') + ':' + String(w.mi).padStart(2, '0'); };
@@ -26,7 +26,10 @@ export function draftFromManager(s, text, now = new Date()) {
   const priority = safety ? 'urgent' : parsed.kind === 'status' ? (MAINTENANCE_CATEGORIES.has(category) ? 'normal' : 'low') : parsed.priority === 'low' && deadline ? 'normal' : parsed.priority;
   const label = CATEGORY_LABELS[category] && category !== 'other' ? CATEGORY_LABELS[category] : 'Job';
   const title = `${label}${MAINTENANCE_CATEGORIES.has(category) ? ' fault' : ''}, ${locationLabel(location, s.areas)}`;
-  const suggested = pickInDepartment(s, department, now);
+  // Who Nudge would suggest depends on how the hotel assigns jobs (Settings > Nudge rules): nobody in "first to tap"
+  // (the job is posted to the staff chat) and "manager assigns"; the next person in "auto" and "round robin".
+  const mode = assignModeFor(s.policy, department);
+  const suggested = mode === 'round_robin' ? pickRoundRobin(s, department, now) : mode === 'auto' ? pickNear(s, department, now, location) : { staffId: null, reason: mode === 'first_tap' ? 'first to tap On it in the staff chat' : 'you choose who' };
   // Never a second ticket by accident: show what is already open at the same place for the same kind of fault.
   const already = location ? s.tickets.filter((t) => ACTIVE_STATES.has(t.state) && sameLocation(t.location, location) && (t.category === category || category === 'other')).map((t) => t.id) : [];
   const missing = [];
@@ -44,6 +47,7 @@ export function draftFromManager(s, text, now = new Date()) {
     safety,
     title,
     suggested,
+    mode,
     missing,
     already,
     message: assignmentMessage({ title, text: raw, location, deadline, priority, safety }, staffById(s, suggested.staffId), s),
@@ -61,7 +65,9 @@ export function assignmentMessage(d, person, s) {
 // The manager approved the ticket, the person and the exact message. Creates the ticket and an APPROVED draft
 // (approved = cleared to be sent by hand; Turndown does not deliver it).
 // withMessage false = "Save ticket": the ticket (and the person) only, no message at all.
-export function confirmDraft(s, d, { by, at = new Date(), assignee, message, priority, deadline, task, withMessage = true, photo = null } = {}) {
+// post true (nobody chosen, "first to tap On it"): the ticket stays unassigned and a post for the staff chat is DRAFTED
+// with these words; it is approved (and its On it link signed) as a second step, like any message.
+export function confirmDraft(s, d, { by, at = new Date(), assignee, message, priority, deadline, task, withMessage = true, photo = null, post = false, quiet = false } = {}) {
   if (!by) throw new Error('a manager must approve');
   if (!d?.ok) throw new Error('nothing to create');
   const id = 't' + (++s.seq).toString(36);
@@ -95,9 +101,11 @@ export function confirmDraft(s, d, { by, at = new Date(), assignee, message, pri
     const person = staffById(s, who);
     const body = (message || assignmentMessage({ ...d, deadline: t.deadline }, person, s)).trim();
     draft = approve(createDraft({ propertyId: s.hotelId, ticketId: t.id, audience: 'staff', channel: 'whatsapp', to: person?.phone || null, toName: person?.name || null, kind: 'assignment', body, by, at }), { by, role: 'manager', at });
+    if (quiet) draft = { ...draft, log: [...draft.log, { at: iso(at), type: 'quiet_hours_override', by }] }; // approved in quiet hours on purpose
     s.outbox.push(draft);
     s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: iso(at), actor: by, auto: false, action: 'approved_message', ticketId: t.id, messageId: null, detail: 'to ' + (person?.name || '') + ' (send by hand)' });
   }
+  if (!who && post && withMessage) draft = draftPost(s, ticketById(s, t.id), { at, kind: 'claim_post', by, force: true, body: message || null });
   if (t.room) markRecurring(s, t.id, at);
   return { ticket: ticketById(s, t.id), draft };
 }

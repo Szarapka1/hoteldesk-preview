@@ -389,7 +389,7 @@ ul.history .when { color: var(--muted); font-size: 13px; }
 .top nav { display: flex; gap: 22px; align-items: center; }
 .top nav a.link { color: var(--ink); text-decoration: none; font-weight: 600; }
 .top .logo { color: var(--ink); }
-body:not(.app) main > section { padding: 64px 0; }
+body:not(.app):not(.claim) main > section { padding: 64px 0; }
 .hero { padding: 40px 0 30px; }
 .hero .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 40px; align-items: center; }
 .hero h1 { font-size: clamp(2.3rem, 4.6vw, 3.6rem); line-height: 1.05; letter-spacing: -.03em; font-weight: 850; margin-bottom: 18px; }
@@ -550,7 +550,7 @@ body.report h2 { margin-top: 1.4em; }
   .tp-acts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tp-acts.four { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .toast { bottom: calc(var(--tabbar) + 14px); }
-  body:not(.app) main > section { padding: 44px 0; }
+  body:not(.app):not(.claim) main > section { padding: 44px 0; }
   .top nav { gap: 14px; }
   .top nav .hide-s { display: none; }
   .hero .grid, .two, .steps, .prices, .strip3, .try .result { grid-template-columns: minmax(0, 1fr); }
@@ -738,3 +738,60 @@ table.simple td:first-child { white-space: nowrap; }
 .confirm-box h3 { margin: 0 0 6px; }
 .confirm-box p { margin: 0 0 10px; }
 .removed-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
+
+/* ---- pack 23: On it, messages waiting, priority and test chips ---- */
+.chips-mini { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chips-mini .pill { font-size: 11.5px; padding: 1px 8px; }
+.pill.test-chip { background: #e9e3f2; color: #5a4a7a; border: 1px dashed #b8a9d4; }
+.prio-chip[data-prio="normal"], .prio-chip[data-prio="low"] { color: var(--muted); }
+.msg-wait { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--sand); color: var(--sand-ink); border: 1px solid #e3cf9f; border-radius: 14px; padding: 12px 14px; margin: -4px 0 16px; cursor: pointer; font: inherit; }
+.msg-wait:hover { background: #ecdcb8; }
+.msg-wait > span:nth-child(2) { flex: 1; }
+.msg-wait b { display: block; color: #5e4515; font-size: 15px; }
+.msg-wait small { color: var(--sand-ink); }
+.msg-wait .go { font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.card.mini.msg .msg-body { white-space: normal; overflow-wrap: anywhere; }
+.linkslot { display: inline-flex; align-items: center; gap: 4px; background: #e6eddd; color: var(--forest); border-radius: 8px; padding: 0 7px; font-weight: 650; font-size: .92em; }
+.linkslot .i { width: 14px; height: 14px; }
+.claim-line { display: flex; gap: 8px; align-items: flex-start; }
+.note.ok { background: #e6eddd; color: var(--sage-ink); }
+.post-line { margin: 8px 0 0; color: var(--ink-2); display: flex; gap: 6px; align-items: center; }
+.tp-post { margin-top: 10px; }
+.quiet-note { display: flex; gap: 6px; align-items: flex-start; }
+
+/* The claim page: one job, one big green button. Phone first, large targets, no tracking. */
+body.claim { background: var(--cream); }
+body.claim .appbar .bar { height: 56px; }
+body.claim .appbar .hotel { color: #c9d4c2; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claim-wrap { max-width: 520px; padding-top: 18px; padding-bottom: 12px; }
+.claim-job { padding: 18px 18px 16px; }
+.claim-job .eyebrow { margin: 0 0 4px; font-weight: 700; letter-spacing: .04em; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.claim-job h1 { font-size: 2rem; margin: 0; }
+.claim-task { font-size: 1.25rem; font-weight: 650; color: var(--ink-2); margin: 2px 0 8px; }
+.claim-go { margin-top: 18px; }
+.claim-go h2 { font-size: 1.05rem; }
+.who-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 14px; }
+.who { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 10px 12px; border: 2px solid var(--line); background: var(--paper); border-radius: 14px; font-weight: 650; cursor: pointer; }
+.who input { width: 20px; height: 20px; accent-color: #2e7d46; }
+.who.on { border-color: #2e7d46; background: #eaf5ec; }
+.who:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+.onit { width: 100%; min-height: 76px; border: 0; border-radius: 20px; background: #2e7d46; color: #fff; font: 800 1.6rem/1.1 var(--font); letter-spacing: .01em; cursor: pointer; box-shadow: 0 6px 18px rgba(46, 125, 70, .28); }
+.onit:hover { background: #256a3a; }
+.onit:focus-visible { outline: 4px solid rgba(46, 125, 70, .45); outline-offset: 3px; }
+.onit[disabled] { background: #9fbfa8; box-shadow: none; cursor: not-allowed; }
+.claim-state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 1.1rem; margin: 18px 0 12px; padding: 14px 16px; border-radius: 16px; background: var(--paper); border: 1px solid var(--line); }
+.claim-state.on { background: #eaf5ec; border-color: #b9d8c0; color: #1f5a32; }
+.claim-msg h1 { font-size: 1.25rem; display: flex; gap: 8px; align-items: center; margin: 0; }
+.handoff { margin-top: 4px; }
+.handoff fieldset { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.handoff select { width: 100%; }
+.handoff fieldset.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.handoff fieldset.chips legend { width: 100%; margin-bottom: 4px; }
+.claim-job .claim-task:last-child { margin-bottom: 0; }
+.share-box .row .btn { flex: 1; }
+.claim-swap .onit { margin-top: 12px; font-size: 1.35rem; min-height: 64px; }
+.claim-foot { max-width: 520px; padding-bottom: 28px; }
+.langs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.langs button { border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 999px; padding: 6px 11px; font: 600 13px var(--font); cursor: pointer; min-height: 34px; }
+.langs button.on { background: var(--forest); border-color: var(--forest); color: var(--forest-ink); }
+@media (prefers-reduced-motion: reduce) { .onit { transition: none; } }
