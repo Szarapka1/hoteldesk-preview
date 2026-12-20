@@ -1,7 +1,7 @@
-import { logoMark, googleG, icon } from './icons.js?v=17';
-import { bellArt } from './art.js?v=17';
-import { authStorage, SESSION_KEY, USER_KEY } from './session.js?v=17';
-import { loadConfig } from './hotel.js?v=17';
+import { logoMark, googleG, icon } from './icons.js?v=18';
+import { bellArt } from './art.js?v=18';
+import { authStorage, SESSION_KEY, USER_KEY } from './session.js?v=18';
+import { loadConfig } from './hotel.js?v=18';
 
 document.getElementById('logo').insertAdjacentHTML('afterbegin', logoMark);
 document.getElementById('art').innerHTML = bellArt;

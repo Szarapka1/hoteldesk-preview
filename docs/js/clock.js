@@ -3,7 +3,7 @@
 // Only the no-argument forms change (new Date() and Date.now()); new Date(anything) is untouched.
 // Installed ONLY for the demo hotel (installDemoClock(), called before the demo record is built). A real hotel's app
 // never installs it: its times are the real time, shown in the hotel's own time zone (js/time.js).
-import { DEMO_MOMENT } from '../core/demo.js?v=17';
+import { DEMO_MOMENT } from '../core/demo.js?v=18';
 
 const RealDate = globalThis.__RealDate || Date;
 globalThis.__RealDate = RealDate;

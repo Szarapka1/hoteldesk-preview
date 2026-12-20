@@ -70,7 +70,7 @@ export function connectionStatus(conn = {}, now = new Date(), { freshMinutes = 3
     return { state: 'connected', label: 'Connected (demo)', tone: 'ok' };
   }
   if (conn.status === 'paused') return { state: 'paused', label: 'Paused', tone: 'warn' };
-  if (!conn.heartbeatAt) return { state: 'none', label: 'Not connected', tone: 'bad', detail: 'No Bridge has reported in for this hotel.' };
+  if (!conn.heartbeatAt) return { state: 'none', label: 'Paired, not reported in yet', tone: 'warn', detail: 'The Bridge is paired but has not reported in yet: start it on the hotel computer.' };
   const age = mins(conn.heartbeatAt);
   if (age > freshMinutes) return { state: 'stale', label: 'No heartbeat', tone: 'bad', detail: `Last heartbeat ${Math.round(age)} min ago.` };
   if (conn.bridgeStatus && conn.bridgeStatus !== 'linked') return { state: 'unlinked', label: conn.bridgeStatus === 'logged_out' ? 'WhatsApp unlinked' : 'Bridge running, WhatsApp not linked', tone: 'warn' };

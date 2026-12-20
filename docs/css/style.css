@@ -645,7 +645,7 @@ table.simple td:first-child { white-space: nowrap; }
 }
 
 /* ---------------------------------------------------------------- first run: name your hotel (preview 14) */
-.appbar .hotelname { min-width: 0; flex: 0 1 auto; color: #fff; font-weight: 650; font-size: 14px; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.12); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appbar .hotelname { min-width: 0; flex: 0 1 auto; color: #fff; font-weight: 650; font-size: 14px; line-height: 1.25; padding: 4px 12px; border-radius: 14px; background: rgba(255,255,255,.12); max-width: 34ch; white-space: normal; overflow-wrap: anywhere; }
 .firstrun { position: fixed; inset: 0; z-index: 80; background: var(--cream); overflow-y: auto; display: grid; place-items: center; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); }
 .fr-card { width: 100%; max-width: 480px; background: var(--paper); border: 1px solid var(--line); border-radius: 24px; padding: 28px 22px 22px; box-shadow: var(--shadow); }
 .fr-card h1 { font-size: 1.9rem; margin-bottom: 6px; }
@@ -669,7 +669,14 @@ table.simple td:first-child { white-space: nowrap; }
   .fr-card { padding: 36px 36px 28px; }
   .fr-two { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
 }
-@media (max-width: 760px) { .appbar .hotelname { max-width: 42vw; font-size: 13px; padding: 3px 10px; } }
+/* pack 18: the hotel's name is shown in full on a phone. It wraps to a second line (the bar grows), and the
+   Turndown wordmark gives up its words (the mark stays) to leave the name the room. */
+@media (max-width: 760px) {
+  .appbar .hotelname { max-width: none; flex: 1 1 auto; font-size: 13px; padding: 4px 10px; border-radius: 12px; }
+  body.has-hotel .appbar .bar { height: auto; min-height: 56px; padding-top: 7px; padding-bottom: 7px; }
+  body.has-hotel .appbar .logo { font-size: 0; gap: 0; }
+  body.has-hotel .appbar .new { flex: none; }
+}
 /* audit pass (16): small links in the footer, the strip and "Back" get a 28px tap height; Correct details link */
 .app-foot .links a, .app-foot .links button, a.back, .strip-link, .tp-fix { display: inline-flex; align-items: center; min-height: 28px; }
 .tp-fix { margin-top: 10px; font-size: 13.5px; color: var(--ink-2); }
@@ -677,3 +684,27 @@ table.simple td:first-child { white-space: nowrap; }
 /* A real hotel's first screen: what to do next. */
 .empty-start .steps { margin: 12px 0 0; padding-left: 1.3em; }
 .empty-start .steps li { margin-bottom: 8px; }
+
+/* ---------------------------------------------------------------- pack 18 */
+/* Before the record arrives: a neutral placeholder, never the demo hotel's words. */
+.boot { display: grid; gap: 14px; max-width: 720px; }
+.boot .boot-line { display: flex; align-items: center; gap: 10px; color: var(--muted); font-weight: 600; }
+.spinner { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--forest); animation: spin .9s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.skel { background: linear-gradient(90deg, var(--cream-2) 0%, #f7f0e4 50%, var(--cream-2) 100%); background-size: 200% 100%; animation: skel 1.4s ease-in-out infinite; border-radius: 12px; }
+.skel.h { height: 30px; width: 55%; } .skel.l { height: 14px; width: 80%; } .skel.c { height: 92px; width: 100%; }
+@keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .spinner, .skel { animation: none; } }
+/* Rooms: the floor of a room, editable from its panel. */
+.floor-note { margin: 10px 0 0; }
+.row.floor-edit { align-items: center; flex-wrap: wrap; }
+.floor-edit input { width: 96px; min-height: 40px; }
+/* Settings: the staff report link, shown in full with Copy. */
+.report-url { display: grid; gap: 8px; margin: 0 0 18px; }
+.report-url .url { font: 600 13.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--cream); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; word-break: break-all; color: var(--ink); }
+.report-url .row { gap: 8px; flex-wrap: wrap; }
+.pill.soon { background: var(--grey); color: var(--grey-ink); }
+/* The empty board: one next step, the rest below it. */
+.empty-start .next { margin: 14px 0 4px; }
+.empty-start .later { margin-top: 16px; }
+.empty-start .later summary { cursor: pointer; font-weight: 600; color: var(--ink-2); min-height: 28px; }

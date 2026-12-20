@@ -3,31 +3,31 @@
 // Signed out it runs the clearly labelled DEMO hotel kept in this browser (on the demo clock). Signed in it runs the
 // person's own hotel from its database (js/data.js), on the real clock in the hotel's time zone, with what their role
 // allows (core/access.js).
-import * as data from './data.js?v=17';
-import { icon, logoMark } from './icons.js?v=17';
+import * as data from './data.js?v=18';
+import { icon, logoMark } from './icons.js?v=18';
 import {
   ctx, esc, $, ago, hhmm, dayTime, me, may, mayWork, managesHotel, isPerson, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
   thumb, photoOf, hydratePhotos, emptyState, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate, bridgeStatus, bridgeSends,
-} from './shell.js?v=17';
-import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=17';
-import { roomFloors, floorName, roomSummary } from './rooms.js?v=17';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=17';
+} from './shell.js?v=18';
+import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=18';
+import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=18';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=18';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention,
   locationHistory, openAttention, ticketById,
-} from '../core/conversation.js?v=17';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=17';
-import { draftFromManager, confirmDraft } from '../core/create.js?v=17';
-import { prepareHandover } from '../core/handover.js?v=17';
-import { handSendLinks } from '../core/channels.js?v=17';
-import { createDraft, approve } from '../core/outbox.js?v=17';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=17';
-import { locationLabel, extractLocation } from '../core/locations.js?v=17';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=17';
-import { authStorage } from './session.js?v=17';
-import { readPhoto, photoBlob } from './photo.js?v=17';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=17';
+} from '../core/conversation.js?v=18';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=18';
+import { draftFromManager, confirmDraft } from '../core/create.js?v=18';
+import { prepareHandover } from '../core/handover.js?v=18';
+import { handSendLinks } from '../core/channels.js?v=18';
+import { createDraft, approve } from '../core/outbox.js?v=18';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=18';
+import { locationLabel, extractLocation } from '../core/locations.js?v=18';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=18';
+import { authStorage } from './session.js?v=18';
+import { readPhoto, photoBlob } from './photo.js?v=18';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=18';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -62,6 +62,8 @@ function drawChrome(page) {
   const foot = $('.app-foot .bar > span');
   if (foot) foot.innerHTML = real() ? `<b>${esc(S().name)}.</b> Signed in as ${esc(me().name || signedInUser()?.name || 'you')} (${ROLE_WORD[me().role] || me().role}). Times in ${esc((S().tz || '').replace(/_/g, ' '))} time. Turndown sends nothing by itself.` : footDemo();
   $('#reset').hidden = real();
+  const chip = $('#hotelname');
+  if (chip && real() && !chip.hidden && chip.textContent !== S().name) chip.textContent = S().name;
   $('#nav').innerHTML = TABS.map(([id, label, ic]) => `<a href="#${id}" class="${page === id ? 'on' : ''}" ${page === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`).join('');
   $('#newbtn').classList.toggle('on', page === 'new');
   $('#newbtn').hidden = !may('manage');
@@ -115,11 +117,18 @@ function filteredTickets(tab = ui.tab) {
   const minute = (t) => Math.floor(new Date(last(t)).getTime() / 60000);
   return [...list].sort((a, b) => minute(b) - minute(a) || (ACTIVE(b) - ACTIVE(a)) || last(b).localeCompare(last(a)));
 }
-// Updates processed today: chat messages Nudge used to move an existing job on (accepted, started, completed).
-function updatesToday(s) {
+// What happened today (the hotel's day), counted from the record itself: tickets created (by anyone, any route),
+// status changes on tickets (assigned, accepted, started, completed, signed off, reopened, cancelled; by a person or
+// by Nudge), and messages read in from the staff chat, the report link or an import.
+const STATUS_EVENTS = new Set(['state', 'reassigned', 'reopened']);
+function todayCounts(s) {
   const start = sinceMidnight();
-  return new Set(s.audit.filter((e) => e.auto && e.messageId && ['accepted', 'in_progress', 'completed', 'reassigned'].includes(e.action) && new Date(e.at) >= start).map((e) => e.messageId)).size;
+  const today = (at) => !!at && new Date(at) >= start;
+  let changes = 0;
+  for (const t of s.tickets) for (const e of t.events || []) if (STATUS_EVENTS.has(e.type) && today(e.at)) changes++;
+  return { created: s.tickets.filter((t) => today(t.createdAt)).length, changes, messages: Object.values(s.messages || {}).filter((m) => today(m.at)).length };
 }
+const countWords = ({ created, changes, messages }) => `Today: ${created} ticket${created === 1 ? '' : 's'} created, ${changes} status change${changes === 1 ? '' : 's'}, ${messages} message${messages === 1 ? '' : 's'} read`;
 
 function jobRow(t) {
   const s = S();
@@ -137,7 +146,7 @@ function viewBoard() {
   const open = tabTickets('open');
   const waiting = tabTickets('waiting').length;
   const checking = checkingItems(s);
-  const processed = updatesToday(s);
+  const today = todayCounts(s);
   const autos = s.audit.filter((e) => e.auto && !e.action.startsWith('flagged_') && !e.action.startsWith('resolved_'));
   const latest = autos[autos.length - 1];
   const conn = openAttention(s).filter((a) => a.type === 'connection');
@@ -154,7 +163,7 @@ function viewBoard() {
   ${conn.map((a) => `<div class="note warn" role="alert">${icon('alert')} <b>${esc(a.title)}</b><br><small>${esc(a.detail)}</small> <button class="linkbtn" data-act="set-open" data-k="chat">Check the chat connection</button></div>`).join('')}
   <section class="nudge-strip" aria-label="What Nudge did">
     <span class="who"><span class="nudge-mark">${icon('spark')}</span>Nudge</span>
-    <span class="txt">${processed} update${processed === 1 ? '' : 's'} processed today · <button type="button" class="linkbtn strip-link" data-act="needs">${checking.length} issue${checking.length === 1 ? '' : 's'} need${checking.length === 1 ? 's' : ''} checking</button></span>
+    <span class="txt">${countWords(today)} · <button type="button" class="linkbtn strip-link" data-act="needs">${checking.length} issue${checking.length === 1 ? '' : 's'} need${checking.length === 1 ? 's' : ''} checking</button></span>
     ${latest ? `<span class="just">${icon('check')} ${Date.now() - new Date(latest.at) < 120000 ? 'Just now' : ago(latest.at)}: ${esc(nudgeLine(latest))}</span>` : ''}
   </section>
   <div class="split">
@@ -173,22 +182,25 @@ function viewBoard() {
   </div>`;
 }
 
-// A real hotel's first view: nothing invented, and what to do next.
+// A real hotel's first view: nothing invented, and ONE clear next step (rooms first if there are none, otherwise the
+// first ticket). The other ways jobs arrive (the team, WhatsApp, the report link and its QR) are one tap further.
 function emptyBoard() {
   const s = S();
-  const steps = [];
+  let next = '';
+  if (managesHotel() && !s.rooms.length) next = `<p class="next"><b>Next: set up your rooms.</b> Turndown knows where a job is by its room number.</p><a class="btn" href="#rooms">${icon('rooms')} Set up rooms</a>`;
+  else if (may('manage')) next = `<p class="next"><b>Next: create the first job.</b> Say what needs doing and where; assigning someone is optional.</p><a class="btn" href="#new">${icon('plus')} Create the first ticket</a>`;
+  const more = [];
   if (managesHotel()) {
-    if (!s.rooms.length) steps.push(`<li><b>Set up your rooms.</b> <a href="#rooms">Create your room list</a> (Turndown knows a job's place by its room number).</li>`);
-    if (!s.staff.length) steps.push(`<li><b>Add your team.</b> <a href="#settings/staff">Settings, Staff</a>: names as they show in WhatsApp, and their department.</li>`);
-    steps.push(`<li><b>Connect the staff WhatsApp chat.</b> <a href="#settings/chat">Settings, Chat connection</a>: pair the Bridge with a code.</li>`);
-    steps.push(`<li><b>Give staff the report link.</b> <a href="#settings/chat">Print the hotel QR</a>: reports from it land here.</li>`);
+    if (!s.staff.length) more.push(`<li><b>Add your team</b> in <a href="#settings/staff">Settings, Staff</a>: names as they show in WhatsApp, and their department.</li>`);
+    more.push(`<li><b>Let staff report from their phones:</b> the report link and its printable QR are in <a href="#settings">Settings</a>. Reports from it land here.</li>`);
+    more.push(`<li><b>Connect the staff WhatsApp chat</b> in <a href="#settings/chat">Settings, Chat connection</a> (a Bridge, paired with a one-time code).</li>`);
   }
-  if (may('manage')) steps.push(`<li><b>Or create a job yourself.</b> <a href="#new">New ticket</a>.</li>`);
   return `<div class="page-h"><div><h1>Live board</h1><p id="board-sub">0 open · 0 waiting for approval</p></div></div>
     ${bridgeWarning()}
     <div class="card empty-start" style="max-width:720px"><h2 style="margin-top:0">No jobs yet</h2>
-      <p>${esc(s.name)}'s board is empty: nothing has been reported in the connected chat or the report link, and nobody has created a job.</p>
-      ${steps.length ? `<ol class="steps">${steps.join('')}</ol>` : '<p class="muted">You have view-only access: jobs appear here as soon as they are reported.</p>'}</div>`;
+      <p style="margin:0">${esc(s.name)}'s board is empty: nothing has been reported in the connected chat or the report link, and nobody has created a job.</p>
+      ${next || '<p class="muted">You have view-only access: jobs appear here as soon as they are reported.</p>'}
+      ${more.length ? `<details class="later"><summary>Other ways jobs reach this board</summary><ul class="steps">${more.join('')}</ul></details>` : ''}</div>`;
 }
 // The staff chat link, from the Bridge's own heartbeat (owners and managers can read it).
 function bridgeWarning() {
@@ -279,7 +291,8 @@ function ticketPanel(t) {
       ${third}
     </div>` : `<p class="muted small">${me().role === 'viewer' ? 'View only: you can see this job but not change it.' : 'This job belongs to another department: you can see it but not change it.'}</p>`}
     ${work && !editing && t.state !== 'cancelled' ? `<button type="button" class="linkbtn small tp-fix" data-act="edit" data-id="${t.id}">Correct details${ACTIVE(t) ? ' or cancel' : ''}</button>` : ''}
-    ${work && ui.reassign === t.id && ACTIVE(t) ? `<label class="sr" for="re-${t.id}">Assign to</label><select id="re-${t.id}" data-reassign="${t.id}"><option value="">Choose a person…</option>${staffOpts}</select><small class="muted">Nothing is sent to them: tell them in the chat, or approve a message from New ticket.</small>` : ''}
+    ${work && ui.reassign === t.id && ACTIVE(t) && !staffOpts ? `<p class="note info small">Nobody is on the staff list yet, so there is nobody to give it to. ${managesHotel() ? `<button type="button" class="linkbtn" data-act="set-open" data-k="staff">Add your team</button>` : 'The owner or a manager adds the team.'}</p>` : ''}
+    ${work && ui.reassign === t.id && ACTIVE(t) && staffOpts ? `<label class="sr" for="re-${t.id}">Assign to</label><select id="re-${t.id}" data-reassign="${t.id}"><option value="">Choose a person…</option>${staffOpts}</select><small class="muted">Nothing is sent to them: tell them in the chat, or approve a message from New ticket.</small>` : ''}
     ${work && editing ? `<div class="card flat fix"><h3>Correct what Nudge understood</h3>
       <label>Task<input type="text" data-fix="task" value="${esc(taskOf(t))}"></label>
       <label>Where ${sel('location', locOpts, cur)}</label>
@@ -332,7 +345,12 @@ function attentionCard(a) {
     case 'safety_signoff': acts = btn('signoff', `${icon('shield')} Checked, sign off`) + btn('reopen', 'Not right, reopen', 'small ghost'); break;
     case 'conflict': acts = btn('reopen', 'Reopen the job') + btn('keep', 'Keep it completed', 'small ghost'); break;
     case 'suggestion': acts = btn('confirm', `${icon('check')} Confirm`) + btn('decline', 'Decline', 'small ghost'); break;
-    case 'unassigned': acts = `<label class="sr" for="as-${a.id}">Assign to</label><select id="as-${a.id}" data-assignpick="${a.id}">${staffOpts(a.suggest)}</select>` + btn('assign', 'Assign'); break;
+    case 'unassigned':
+      // Nobody on the staff list yet (a new hotel): say so and go where people are added, never an empty picker.
+      acts = staffOpts(a.suggest) ? `<label class="sr" for="as-${a.id}">Assign to</label><select id="as-${a.id}" data-assignpick="${a.id}">${staffOpts(a.suggest)}</select>` + btn('assign', 'Assign')
+        : (managesHotel() ? `<button class="btn small" type="button" data-act="set-open" data-k="staff">${icon('users')} Add your team first</button>` : '') + btn('ack', 'Got it', 'small ghost');
+      if (!staffOpts(a.suggest)) body += '<p class="att-detail muted">There is nobody on the staff list to give it to yet.</p>';
+      break;
     case 'uncertain':
       if ((a.options || []).some((o) => o === 'attach' || o === 'complete') && pickList.length) {
         acts += `<label class="sr" for="pk-${a.id}">Which job</label><select id="pk-${a.id}" data-jobpick="${a.id}">${pickList.map((x) => `<option value="${x.id}">${esc(where(x))} · ${esc(taskOf(x))}</option>`).join('')}</select>`;
@@ -421,17 +439,20 @@ function viewRooms() {
     const st = o.some((t) => t.department === 'maintenance') ? 'attention' : o.length ? 'cleaning' : 'ready';
     return `<button type="button" class="tile area ${st} ${selKey === 'area:' + a.id ? 'sel' : ''}" data-act="room" data-loc="area:${a.id}" aria-label="${esc(a.label)}${o.length ? ', ' + o.length + ' open tasks' : ''}"><b>${esc(a.label)}</b><small>${o.length ? `${o.length} open` : 'All clear'}</small></button>`;
   };
-  const roomTiles = (fl) => (f === 'areas' ? '' : s.rooms.filter((r) => r.floor === fl).map(tile).join(''));
+  const roomTiles = (fl) => (f === 'areas' ? '' : s.rooms.filter((r) => floorOf(r) === fl).sort((x, y) => (parseInt(x.number, 10) || 0) - (parseInt(y.number, 10) || 0) || String(x.number).localeCompare(String(y.number))).map(tile).join(''));
   const floorsHtml = floors.filter((fl) => fl !== 0).map((fl) => { const tiles = roomTiles(fl); return tiles ? `<section class="floor"><h2>${floorName(fl)}</h2><div class="tiles">${tiles}</div></section>` : ''; }).join('');
   const groundRooms = roomTiles(0);
   const groundAreas = f === 'all' || f === 'areas' ? s.areas.map(areaTile).join('') : '';
   const areasHtml = groundRooms || groundAreas ? `<section class="floor"><h2>${floorName(0)}</h2>${groundRooms ? `<div class="tiles">${groundRooms}</div>` : ''}${groundAreas ? `<div class="tiles areas"${groundRooms ? ' style="margin-top:10px"' : ''}>${groundAreas}</div>` : ''}</section>` : '';
-  // Rooms nobody has put on a floor yet (a new hotel's rooms 1..N) are drawn too, never left out.
-  const noFloor = f === 'areas' ? '' : s.rooms.filter((r) => r.floor == null).map(tile).join('');
-  const noFloorHtml = noFloor ? `<section class="floor"><h2>No floor set</h2><div class="tiles">${noFloor}</div>${managesHotel() ? '<p class="muted small" style="margin:8px 0 0"><a href="#settings/hotel">Put rooms on floors in Settings</a></p>' : ''}</section>` : '';
+  // A room's floor is the one set for it, else the one its number says (101-199 floor 1, 307 floor 3, rooms 1-99
+  // floor 1: js/rooms.js). Only a room with no number in its name ("Garden Suite") and no floor set has none: it is
+  // drawn too, never left out.
+  const noFloor = f === 'areas' ? '' : s.rooms.filter((r) => floorOf(r) == null).map(tile).join('');
+  const noFloorHtml = noFloor ? `<section class="floor"><h2>Other rooms</h2><div class="tiles">${noFloor}</div>${managesHotel() ? '<p class="muted small" style="margin:8px 0 0">Tap a room to set its floor.</p>' : ''}</section>` : '';
+  const derived = managesHotel() && s.rooms.some(floorIsDerived) ? `<p class="muted small floor-note">Floors come from the room numbers (307 is on floor 3; rooms 1 to 99 on floor 1). Tap a room to change its floor, or set many at once in <a href="#settings/hotel">Settings</a>.</p>` : '';
   return `<div class="page-h"><div><h1>Rooms</h1><p>${esc(roomSummary(s))}. Live room status from the staff chat, open tasks and each room's history.</p><p class="muted small phone-only tap-hint">Tap a room to see its tasks and history.</p></div></div>
     <div class="rooms-grid">
-      <div><div class="chips" role="group" aria-label="Show">${chip('all', 'All')}${chip('ready', 'Ready')}${chip('attention', 'Attention')}${chip('cleaning', 'Cleaning')}${chip('areas', 'Common Areas')}</div>${floorsHtml}${areasHtml || ''}${noFloorHtml}${!floorsHtml && !areasHtml && !noFloorHtml ? emptyState(f === 'areas' && !s.areas.length ? 'No common areas yet.' : 'No rooms match.') : ''}
+      <div><div class="chips" role="group" aria-label="Show">${chip('all', 'All')}${chip('ready', 'Ready')}${chip('attention', 'Attention')}${chip('cleaning', 'Cleaning')}${chip('areas', 'Common Areas')}</div>${derived}${floorsHtml}${areasHtml || ''}${noFloorHtml}${!floorsHtml && !areasHtml && !noFloorHtml ? emptyState(f === 'areas' && !s.areas.length ? 'No common areas yet.' : 'No rooms match.') : ''}
         </div>
       <aside class="side card" id="room-side" aria-label="Room">${ui.room ? roomPanel(ui.room) : emptyState('Choose a room.')}</aside>
     </div>`;
@@ -464,6 +485,7 @@ function roomPanel(locKey) {
     ${rec ? `<div class="insight">${icon('spark')}<span><b>Nudge insight:</b> ${esc(recText)}</span></div>` : ''}
     <h3>Past fixes (${fixes.length})</h3>
     ${fixes.length ? `<ul class="tasklist">${fixes.slice(0, 6).map((t) => `<li><button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(taskOf(t))}</button><small class="muted">${shortDate(t.doneAt || t.updatedAt)} · ${esc(first(actorName(t.assignee)))}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing recorded yet.</p>'}
+    ${room && managesHotel() ? `<h3>Floor</h3><div class="row tight floor-edit"><label class="sr" for="room-floor">Floor of room ${esc(id)}</label><input type="number" id="room-floor" data-roomfloor="${esc(id)}" inputmode="numeric" min="0" max="200" step="1" value="${floorOf(room) ?? ''}" placeholder="Floor"><small class="muted">${room.floor == null ? (floorOf(room) == null ? 'Not set yet.' : 'From the room number.') : 'Set by hand.'} 0 is the ground floor.</small></div>` : ''}
     ${room && managesHotel() ? `<h3>Housekeeping status</h3><label class="sr" for="room-hk">Housekeeping status of room ${esc(id)}</label><select id="room-hk" data-roomhk="${esc(id)}">${Object.entries(HK_LABEL).map(([k, l]) => `<option value="${k}" ${room.hk === k ? 'selected' : ''}>${l}</option>`).join('')}</select><small class="muted">Changes the room's status on this board (recorded under your name). Nothing is sent.</small>` : ''}
     ${may('manage') ? `<a class="btn big block" style="margin-top:12px" href="#new?loc=${encodeURIComponent(locKey)}">${icon('plus')} Ticket for ${room ? 'room ' + esc(id) : esc(label)}</a>` : ''}`;
 }
@@ -720,7 +742,7 @@ function viewImport() {
     <div class="chips" role="group" aria-label="Source">${Object.entries(IMP).map(([k, v]) => `<button type="button" class="chip ${m.source === k ? 'on' : ''}" data-act="imp-src" data-src="${k}" aria-pressed="${m.source === k}">${v.label}</button>`).join('')}</div>
     <label class="sr" for="imp-text">${esc(cur.label)}</label><textarea id="imp-text" rows="8" style="margin-top:12px" placeholder="${esc(cur.ph)}">${esc(m.text)}</textarea>
     <div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="imp-read">Read it</button><button class="btn ghost" type="button" data-act="imp-sample">Use an example</button></div>
-    <p class="muted small" style="margin:10px 0 0">Reading a photo of a list, or listening to a voice note, is not built yet: paste or type the words.</p></div>
+    <p class="muted small" style="margin:10px 0 0">Reading a photo of a list, or listening to a voice note: coming soon. Meanwhile paste or type the words.</p></div>
     <div style="max-width:860px">${preview}${res}</div>`;
 }
 
@@ -751,6 +773,7 @@ function render() {
   const focusId = document.activeElement?.id;
   const caret = document.activeElement?.selectionStart;
   view.innerHTML = VIEWS[page](sub);
+  view.removeAttribute('aria-busy');
   document.title = `${TITLES[page]} · ${real() ? S().name : 'Turndown'}`;
   if (focusId && ['q', 'nt-what', 'nt-msg', 'ho-text', 'imp-text'].includes(focusId)) { const el = document.getElementById(focusId); if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch { /* */ } } }
   window.scrollTo(0, keepScroll);
@@ -804,6 +827,19 @@ document.addEventListener('change', (e) => {
     ui.reassign = null;
     act(`assign to ${actorName(to)}`, (s) => managerAssign(s, id, to, { by, at }));
     toast(`Assigned to ${actorName(to)}. Nothing was sent.`);
+    return;
+  }
+  if (el.dataset.roomfloor) {
+    const number = el.dataset.roomfloor; const raw = el.value.trim(); const by = me().id; const at = new Date().toISOString();
+    const floor = raw === '' ? null : Number(raw);
+    if (floor != null && (!Number.isInteger(floor) || floor < 0 || floor > 200)) { toast('A floor is a whole number from 0 (ground) to 200.'); return render(); }
+    act(`room ${number} floor`, (s) => {
+      const r = s.rooms.find((x) => x.number === number);
+      if (!r) throw new Error(`room ${number} is no longer on the list`);
+      r.floor = floor;
+      s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at, actor: by, auto: false, action: 'rooms_changed', ticketId: null, messageId: null, detail: `${number}: ${floor == null ? 'floor from its number' : floorName(floor)}` });
+    });
+    toast(`Room ${number}: ${floor == null ? 'floor from its number' : floorName(floor)}.`);
     return;
   }
   if (el.dataset.roomhk) {
@@ -896,7 +932,7 @@ document.addEventListener('click', async (e) => {
         const id = el.dataset.att;
         const choice = { action: el.dataset.choice };
         if (choice.action === 'approve') choice.body = $(`[data-editbody="${id}"]`)?.value;
-        if (choice.action === 'assign') choice.staffId = $(`[data-assignpick="${id}"]`)?.value;
+        if (choice.action === 'assign') { choice.staffId = $(`[data-assignpick="${id}"]`)?.value; if (!choice.staffId) return toast('Choose who to give it to first.'); }
         if (['attach', 'complete'].includes(choice.action)) choice.ticketId = $(`[data-jobpick="${id}"]`)?.value;
         const item = s.attention.find((x) => x.id === id);
         act(ATT_LABEL[item?.type] ? `${ATT_LABEL[item.type].toLowerCase()}: ${choice.action}` : choice.action, (st) => resolveAttention(st, id, choice, { by, at: now }));
@@ -989,7 +1025,14 @@ document.addEventListener('click', async (e) => {
         });
         return render();
       }
-      case 'set-open': closeSheet(); if (route().page !== 'settings') location.hash = '#settings/' + el.dataset.k; else ctx.openSettingsDrawer(el.dataset.k); return;
+      case 'set-open': {
+        const k = el.dataset.k;
+        if (route().page === 'settings') { closeSheet(); return ctx.openSettingsDrawer(k); }
+        // From inside a sheet: closing it goes Back in history, which would undo a new address. Put the Settings
+        // drawer in the sheet's own history entry instead.
+        if (document.querySelector('.sheet-bg')) { closeSheet({ keepEntry: true }); history.replaceState(null, '', '#settings/' + k); return onRoute(); }
+        location.hash = '#settings/' + k; return;
+      }
       default: return settingsClick(e);
     }
   } catch (err) {
@@ -1072,6 +1115,7 @@ function applyHotel() {
   const h = ctx.hotel;
   const chip = $('#hotelname');
   if (chip) { chip.hidden = !h; chip.textContent = h ? (ctx.S?.name || h.name) : ''; }
+  document.body.classList.toggle('has-hotel', !!h);
   document.title = h ? `${ctx.S?.name || h.name} · Turndown` : 'Turndown';
   syncNote(false);
 }

@@ -5,7 +5,7 @@
 // hotel's name, time zone and number of rooms and calls create_hotel(); the first caller becomes its owner.
 // Signed-out visitors never reach this file's network calls: they get the demo hotel (except the report link page,
 // which calls the hotel's anonymous report door with the link's own token).
-import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=17';
+import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=18';
 
 export class HotelError extends Error {
   constructor(message, { kind = 'server', status = 0, code = '' } = {}) {
@@ -295,7 +295,7 @@ export function mountNotice({ document: doc = document, title, text, actions = [
   const root = doc.createElement('div');
   root.className = 'firstrun';
   root.id = 'firstrun';
-  root.innerHTML = `<div class="fr-card" role="${actions.length ? 'alertdialog' : 'status'}" aria-labelledby="fr-h"><div class="fr-logo">${logo}<span>Turndown</span></div><h1 id="fr-h">${esc(title)}</h1><p class="muted">${esc(text)}</p>${actions.length ? `<div class="fr-acts">${actions.map((a, i) => `<button type="button" class="btn ${i ? 'ghost' : ''} block" data-i="${i}">${esc(a.label)}</button>`).join('')}</div>` : ''}</div>`;
+  root.innerHTML = `<div class="fr-card" role="${actions.length ? 'alertdialog' : 'status'}" aria-labelledby="fr-h"><div class="fr-logo">${logo}<span>Turndown</span></div><h1 id="fr-h">${esc(title)}</h1><p class="muted">${actions.length ? '' : '<span class="spinner" aria-hidden="true" style="display:inline-block;vertical-align:-4px;margin-right:8px"></span>'}${esc(text)}</p>${actions.length ? `<div class="fr-acts">${actions.map((a, i) => `<button type="button" class="btn ${i ? 'ghost' : ''} block" data-i="${i}">${esc(a.label)}</button>`).join('')}</div>` : ''}</div>`;
   doc.body.appendChild(root);
   doc.body.classList.add('noscroll');
   root.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) actions[Number(b.dataset.i)].run(); });

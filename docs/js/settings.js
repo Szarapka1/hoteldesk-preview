@@ -3,19 +3,19 @@
 // staff, rooms and areas through apply_changes (js/data.js); access through set_access; the WhatsApp Bridge through
 // bridge_create_pairing / network_bridges / bridge_control; the report link through my_report_link.
 // Supervisors and view-only people see only their account and help: settings are the owner's and managers'.
-import { icon } from './icons.js?v=17';
-import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=17';
-import { roomSummary, roomFloors, floorName } from './rooms.js?v=17';
-import * as data from './data.js?v=17';
-import { clearAuth } from './session.js?v=17';
-import { rpc, select } from './hotel.js?v=17';
-import { qrSvg } from './qr.js?v=17';
-import { sameDay, shortDate, zoneLabel } from './time.js?v=17';
-import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=17';
-import { APP_ROLES, grant, revoke } from '../core/access.js?v=17';
-import { monitor } from '../core/monitor.js?v=17';
-import { connectionStatus } from '../core/channels.js?v=17';
-import { COMMON_AREAS } from '../core/locations.js?v=17';
+import { icon } from './icons.js?v=18';
+import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=18';
+import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=18';
+import * as data from './data.js?v=18';
+import { clearAuth } from './session.js?v=18';
+import { rpc, select } from './hotel.js?v=18';
+import { qrSvg } from './qr.js?v=18';
+import { sameDay, shortDate, zoneLabel } from './time.js?v=18';
+import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=18';
+import { APP_ROLES, grant, revoke } from '../core/access.js?v=18';
+import { monitor } from '../core/monitor.js?v=18';
+import { connectionStatus } from '../core/channels.js?v=18';
+import { COMMON_AREAS } from '../core/locations.js?v=18';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -86,11 +86,12 @@ const PAGES = {
   hotel: () => {
     const s = S();
     const floors = roomFloors(s);
-    const unfloored = s.rooms.filter((r) => r.floor == null);
+    const unfloored = s.rooms.filter((r) => floorOf(r) == null);
     const missingAreas = COMMON_AREAS.filter((c) => !s.areas.some((a) => a.id === c.id));
     return `<div class="card"><label>Hotel name<input type="text" id="set-name" maxlength="80" value="${esc(s.name)}"></label><button class="btn small" data-sact="save-name" style="margin-top:10px">Save</button>
         ${real() ? `<p class="muted small" style="margin:8px 0 0">Time zone: <b>${esc(zoneLabel() || 'not set')}</b> (chosen when the hotel was created; every time in Turndown is shown in it). Changing it is not available in the app yet.</p>` : ''}</div>
-      <h2>Rooms</h2><div class="card"><p style="margin:0"><b>${esc(roomSummary(s))}.</b></p><ul class="plain" style="margin:8px 0 0">${floors.map((f) => `<li><b>${floorName(f)}:</b> ${s.rooms.filter((r) => r.floor === f).map((r) => esc(r.number)).join(', ')}</li>`).join('')}${unfloored.length ? `<li><b>No floor set:</b> ${unfloored.map((r) => esc(r.number)).join(', ')}</li>` : ''}</ul>
+      <h2>Rooms</h2><div class="card"><p style="margin:0"><b>${esc(roomSummary(s))}.</b></p><ul class="plain" style="margin:8px 0 0">${floors.map((f) => `<li><b>${floorName(f)}:</b> ${s.rooms.filter((r) => floorOf(r) === f).map((r) => esc(r.number)).join(', ')}</li>`).join('')}${unfloored.length ? `<li><b>Other rooms (no floor yet):</b> ${unfloored.map((r) => esc(r.number)).join(', ')}</li>` : ''}</ul>
+        ${s.rooms.some(floorIsDerived) ? '<p class="muted small" style="margin:8px 0 0">Where no floor is set, it comes from the room number: 307 is on floor 3, 1205 on floor 12, rooms 1 to 99 on floor 1. Set a floor below (or on the room\'s own panel) to change it, for example to put 31 to 36 on floor 3.</p>' : ''}
         <p class="small" style="margin:8px 0 0">The Rooms page draws exactly this list. The board and the staff chat use the room number.</p>
         <div class="form-grid" style="margin-top:12px"><label>Room numbers<input type="text" id="rm-list" placeholder="e.g. 101-110, 112, Garden Suite" autocomplete="off"></label><label>Floor<input type="number" id="rm-floor" inputmode="numeric" min="0" max="200" placeholder="0 = ground"></label></div>
         <div class="row" style="margin-top:10px"><button class="btn small" type="button" data-sact="rooms-add">Add these rooms</button><button class="btn small ghost" type="button" data-sact="rooms-floor">Put them on this floor</button><button class="btn small ghost" type="button" data-sact="rooms-remove">Remove them</button></div>
@@ -99,7 +100,7 @@ const PAGES = {
         <div class="row" style="margin-top:10px"><label class="grow">New area<input type="text" id="set-area" placeholder="e.g. Car park"></label><button class="btn small" data-sact="add-area">Add</button></div>
         ${missingAreas.length ? `<button class="btn small ghost" type="button" data-sact="areas-usual" style="margin-top:10px">Add the usual areas (${missingAreas.map((c) => c.label).join(', ')})</button>` : ''}
         <p class="muted small" style="margin:8px 0 0">Removing an area is not available yet.</p></div>
-      <h2>Property system (PMS)</h2><div class="card"><p style="margin:0"><span class="pill">Not available yet</span> Connecting Cloudbeds, Mews or another property system is not built. Room status here comes from what the team says in the chat and from you.</p></div>`;
+      <h2>Property system (PMS)</h2><div class="card"><p style="margin:0"><span class="pill soon">Coming soon</span> Connecting Cloudbeds, Mews or another property system. Until then, room status here comes from what the team says in the chat and from you.</p></div>`;
   },
   people: () => {
     const s = S();
@@ -133,7 +134,7 @@ const PAGES = {
       <div class="card"><h3>The Bridge, on a computer at the hotel</h3><p>A small program on an always-on office PC, mini PC or Raspberry Pi. The WhatsApp login stays in your building, encrypted; the Bridge only calls out to Turndown. No router settings. It also chooses which work chats Nudge may read: private chats are never read.</p>
         <p class="muted small">Status: the program, its database side and pairing from this page are built and tested on a test database. A one-click installer and a test on a real WhatsApp number are not done yet.</p>
         <div class="row acts"><a class="btn small ghost" href="install.html">Install steps</a></div></div>
-      <div class="card"><h3>Linking WhatsApp directly from this page, or a dedicated hotel phone</h3><p><span class="pill">Not available yet</span> Neither is built. The Bridge above is the way in.</p></div>`,
+      <div class="card"><h3>Linking WhatsApp directly from this page, or a dedicated hotel phone</h3><p><span class="pill soon">Coming soon</span> Neither is available yet. The Bridge above is the way in.</p></div>`,
   backup: () => {
     const link = reportLink();
     if (real() && !link) loadReportToken();
@@ -141,7 +142,7 @@ const PAGES = {
       <div class="card"><h3>Staff report link</h3>${link ? `<p class="break">${esc(link)}</p><div class="row"><a class="btn small" href="${esc(link)}" target="_blank" rel="noopener">Open it</a><button class="btn small ghost" data-sact="copy-link">Copy link</button></div>
         <p class="muted small" style="margin:8px 0 0">${real() ? 'This link is your hotel\'s own: a report sent from it reaches this board. Keep it to your staff: anyone with it can report a problem (30 reports per 10 minutes at most).' : 'Demo: reports from this page stay in the browser they were written in.'}</p>` : `<p class="muted">${ctx.reportTokenError ? `The link could not be read (${esc(ctx.reportTokenError)}).` : 'Reading your hotel\'s link…'}</p>`}</div>
       <div class="card"><h3>QR sticker</h3><p>Print it for the staff room and the housekeeping cart. Scanning opens the report link.</p>${link ? `<a class="btn small" href="${esc(stickerHref())}" target="_blank" rel="noopener">Open the printable sticker</a>` : ''}</div>
-      <div class="card"><h3>Email and paper</h3><p>An email-in address is <b>not built yet</b>. Meanwhile paste emails, paper lists and call notes into <a href="#new/import">Import</a>.</p></div>`;
+      <div class="card"><h3>Email and paper</h3><p><span class="pill soon">Coming soon</span> An email-in address for the hotel. Meanwhile paste emails, paper lists and call notes into <a href="#new/import">Import</a>.</p></div>`;
   },
   automation: () => {
     const p = S().policy;
@@ -189,7 +190,7 @@ const PAGES = {
   subscription: () => {
     const n = S().rooms.length || ctx.hotel?.rooms || 0;
     const plan = n <= 30 ? ['Inn', 79] : n <= 60 ? ['Hotel', 99] : ['House', 129];
-    return `<div class="card"><h3>${plan[0]} plan: $${plan[1]} a month</h3><p>For ${n} rooms. Flat price per property, every staff member included, month to month.</p><p class="note info" style="margin:0">Billing is not built. Nothing is charged and no card is asked for.</p><a class="btn small ghost" href="index.html#pricing" style="margin-top:10px">See pricing</a></div>`;
+    return `<div class="card"><h3>${plan[0]} plan: $${plan[1]} a month</h3><p>For ${n} rooms. Flat price per property, every staff member included, month to month.</p><p class="note info" style="margin:0"><span class="pill soon">Coming soon</span> Billing. Nothing is charged and no card is asked for until it is.</p><a class="btn small ghost" href="index.html#pricing" style="margin-top:10px">See pricing</a></div>`;
   },
   support: () => `<div class="card"><p>Turndown is in preview. ${S().demo ? 'In the demo hotel the support line reads support@turndown.demo, a made-up address: nothing written there is read, because no domain has been chosen.' : 'There is no support address yet (no domain has been chosen).'}</p><ul class="plain"><li><a href="index.html">How Turndown works</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li><li><a href="terms.html">Terms (draft)</a></li><li><a href="install.html">Bridge install steps</a></li></ul></div>`,
   account: () => {
@@ -344,7 +345,14 @@ async function setAccess(email, role, departments = []) {
 }
 
 async function copyText(text, done) {
-  try { await navigator.clipboard.writeText(text); toast(done); } catch { toast(text); }
+  try { await navigator.clipboard.writeText(text); toast(done); return; } catch { /* clipboard blocked (some in-app browsers): select it instead */ }
+  const el = [...document.querySelectorAll('[data-report-url]')].find((x) => x.textContent === text);
+  if (!el) return toast(text);
+  const r = document.createRange(); r.selectNodeContents(el);
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* old API */ }
+  toast(ok ? done : 'The link is selected: copy it from your phone\'s menu.');
 }
 
 export async function settingsClick(e) {
@@ -547,7 +555,7 @@ export async function settingsClick(e) {
 export const SETTINGS_KEYS = ['hotel', 'staff', 'chat', 'rules', 'safety', 'billing'];
 const lastReceived = (s) => { const m = Object.values(s.messages).sort((a, b) => b.at.localeCompare(a.at))[0]; if (!m) return 'Nothing yet'; return `${sameDay(m.at) ? 'Today' : shortDate(m.at)}, ${hhmm(m.at)}`; };
 export function chatStatus(s) {
-  if (!s.demo) return ctx.bridges ? bridgeStatus() : { state: 'unknown', label: 'Owner or manager only', tone: 'warn' };
+  if (!s.demo) return ctx.bridges ? bridgeStatus() : ctx.bridgesError ? { state: 'unknown', label: 'Could not check', tone: 'warn' } : { state: 'unknown', label: 'Checking…', tone: 'warn' };
   const c = s.connections[0] || {};
   return connectionStatus({ demo: true, status: c.status, lastSeen: c.lastSeen, offlineMinutes: c.offlineMinutes });
 }
@@ -571,14 +579,18 @@ export function viewSettings() {
   const cards = [
     card('hotel', 'hotel', 'Hotel details & room list', 'Hotel name, rooms, floors and common areas.', [['Hotel', esc(s.name)], ['Rooms', esc(roomSummary(s, { short: true }))], ...(real() ? [['Time zone', esc(zoneLabel())]] : [])]),
     card('staff', 'users', 'Staff & assignments', 'Add staff, departments and who may take over.', [['Staff', `${s.staff.length} staff`], ['Teams', `${n('management')} management, ${n('housekeeping')} housekeeping, ${n('maintenance')} maintenance, ${n('front_desk')} front desk`]]),
-    card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>`], ['Last received', esc(lastReceived(s))]]),
+    card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>`], ...(st.state === 'none' && !s.demo ? [['Next step', '<button type="button" class="linkbtn" data-sact="open" data-k="chat">Pair a Bridge</button>']] : []), ['Last received', esc(lastReceived(s))]]),
     card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ...(s.demo ? [['Pause', onOff((s.connections[0] || {}).status === 'paused')]] : [])]),
     card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} ${s.users.length === 1 ? 'person' : 'people'}`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
-    card('billing', 'card', 'Billing & help', 'Plan, account and support.', [['Plan', s.demo ? 'Demo plan' : 'Not chosen'], ['Next bill date', s.demo ? `${nextBill()} (demo)` : 'None: billing is not built'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : 'Not set up yet']], 'Manage'),
+    card('billing', 'card', 'Billing & help', 'Plan, account and support.', [['Plan', s.demo ? 'Demo plan' : 'Free during the preview'], ['Billing', s.demo ? `Next bill ${nextBill()} (demo)` : '<span class="pill soon">Coming soon</span>'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : '<span class="pill soon">Coming soon</span>']], 'Manage'),
   ];
   const mail = `mailto:?subject=${encodeURIComponent(`Join the ${s.name} staff chat`)}&body=${encodeURIComponent(`Hello,\n\nPlease join our staff chat for job updates, photos and new issues${s.inviteLink ? `:\n${s.inviteLink}` : '.'}\n${link ? `\nIf WhatsApp is not working, you can report a problem here without logging in:\n${link}\n` : ''}`)}`;
   const qr = link ? qrSvg(link) : '';
+  const reportCard = `<section class="card report-url" aria-label="Staff report link"><div class="spread"><h2 style="margin:0;font-size:1.05rem">${icon('link')} Staff report link</h2>${s.demo ? '<span class="pill demo">Demo</span>' : ''}</div>
+      ${link ? `<p class="url" data-report-url>${esc(link)}</p><div class="row"><button class="btn small" type="button" data-sact="copy-link">${icon('copy')} Copy link</button><a class="btn small ghost" href="${esc(link)}" target="_blank" rel="noopener">Open</a><a class="btn small ghost" href="${esc(stickerHref())}" target="_blank" rel="noopener">${icon('qr')} Printable QR</a></div>
+      <p class="muted small" style="margin:0">Staff open it on their phone to report a problem: no app, no login, any language. ${s.demo ? 'Demo: reports stay in the browser they were written in.' : 'Reports from it land on this board. Keep it to your staff.'}</p>` : `<p class="muted small" style="margin:0">${ctx.reportTokenError ? `Your hotel's link could not be read (${esc(ctx.reportTokenError)}). Reload the page to try again.` : 'Reading your hotel\'s link…'}</p>`}</section>`;
   return `<div class="page-h"><div><h1>Settings</h1><p>Set up your hotel, team, chat, Nudge rules and access.</p></div></div>
+    ${reportCard}
     <div class="set-grid">
       <div class="cards6">${cards.join('')}</div>
       <aside class="card chatpanel" aria-label="Staff chat">
@@ -593,7 +605,7 @@ export function viewSettings() {
           <div><span>Incoming source</span><span>Staff chat (authorised WhatsApp) and the report link</span></div>
 </div>
         <div class="sec"><h3>Backup options</h3>
-          <div class="copyrow"><span class="small" style="font-weight:600">Email</span><span class="small muted">Email-in is not built yet: paste emails into Import.</span></div>
+          <div class="copyrow"><span class="small" style="font-weight:600">Email</span><span class="small muted"><span class="pill soon">Coming soon</span> Meanwhile paste emails into <a href="#new/import">Import</a>.</span></div>
           <div class="copyrow"><span class="small" style="font-weight:600">Report link</span><button class="btn small ghost" type="button" data-sact="copy-link">${icon('link')} Copy</button><a class="btn small ghost" href="${esc(stickerHref())}" target="_blank" rel="noopener">Sticker</a></div></div>
       </aside>
     </div>`;

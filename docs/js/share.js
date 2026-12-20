@@ -1,5 +1,5 @@
 // share.js (Turndown): lands here from the phone's Share sheet (via sw.js), or with ?text= for a plain link share.
-import { shareToText } from '../core/share.js?v=17';
+import { shareToText } from '../core/share.js?v=18';
 const view = document.getElementById('view');
 (async () => {
   let data = null;

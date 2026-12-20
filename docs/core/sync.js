@@ -4,7 +4,7 @@
 //   snapshot(s)      what was loaded (or last saved), to diff against
 //   diff(base, s)    what changed since -> the `changes` argument of apply_changes(pid, base_rev, changes)
 // No I/O here.
-import { defaultPolicy } from './policy.js?v=17';
+import { defaultPolicy } from './policy.js?v=18';
 
 // Timestamps come back from Postgres as "2026-12-19T22:28:50.123+00:00"; the engine compares ISO "Z" strings.
 export const isoZ = (v) => {

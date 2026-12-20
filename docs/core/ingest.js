@@ -1,7 +1,7 @@
 // ingest.js: read what a hotel ALREADY does (a WhatsApp group chat, a paper list, an email, a call note)
 // and turn it into jobs, closed jobs and room statuses, without anyone changing how they work.
 // Pure functions. Nothing here sends anything or touches a PMS; applying is done by the caller.
-import { parseMessage, MAINTENANCE_CATEGORIES } from './parse.js?v=17';
+import { parseMessage, MAINTENANCE_CATEGORIES } from './parse.js?v=18';
 
 export const SOURCES = {
   whatsapp: 'WhatsApp group',
