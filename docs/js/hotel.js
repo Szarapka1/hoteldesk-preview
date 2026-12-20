@@ -5,7 +5,7 @@
 // hotel's name, time zone and number of rooms and calls create_hotel(); the first caller becomes its owner.
 // Signed-out visitors never reach this file's network calls: they get the demo hotel (except the report link page,
 // which calls the hotel's anonymous report door with the link's own token).
-import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=20';
+import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=21';
 
 export class HotelError extends Error {
   constructor(message, { kind = 'server', status = 0, code = '' } = {}) {

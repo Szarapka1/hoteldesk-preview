@@ -3,20 +3,20 @@
 // staff, rooms and areas through apply_changes (js/data.js); access through set_access; the WhatsApp Bridge through
 // bridge_create_pairing / network_bridges / bridge_control; the report link through my_report_link.
 // Supervisors and view-only people see only their account and help: settings are the owner's and managers'.
-import { icon } from './icons.js?v=20';
-import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=20';
-import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=20';
-import * as data from './data.js?v=20';
-import { clearAuth } from './session.js?v=20';
-import { rpc, select } from './hotel.js?v=20';
-import { qrSvg } from './qr.js?v=20';
-import { sameDay, shortDate, zoneLabel } from './time.js?v=20';
-import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=20';
-import { APP_ROLES, grant, revoke } from '../core/access.js?v=20';
-import { monitor } from '../core/monitor.js?v=20';
-import { connectionStatus } from '../core/channels.js?v=20';
-import { COMMON_AREAS } from '../core/locations.js?v=20';
-import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=20';
+import { icon } from './icons.js?v=21';
+import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, bridgeSends, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=21';
+import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=21';
+import * as data from './data.js?v=21';
+import { clearAuth } from './session.js?v=21';
+import { rpc, select } from './hotel.js?v=21';
+import { qrSvg } from './qr.js?v=21';
+import { sameDay, shortDate, zoneLabel } from './time.js?v=21';
+import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=21';
+import { APP_ROLES, grant, revoke } from '../core/access.js?v=21';
+import { monitor } from '../core/monitor.js?v=21';
+import { connectionStatus } from '../core/channels.js?v=21';
+import { COMMON_AREAS } from '../core/locations.js?v=21';
+import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=21';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -211,25 +211,72 @@ const PAGES = {
   },
 };
 
-// ---- the chat connection of a real hotel: the Bridge's heartbeat, pairing, pause/resume, revoke
+// While a pairing code is open, look for the new Bridge every 10 seconds (it appears once the computer ran pair).
+let pairWatch = null;
+function watchPairing() {
+  clearInterval(pairWatch);
+  pairWatch = setInterval(async () => {
+    const p = ctx.pairing;
+    if (!p || p.until < Date.now() || !real()) { clearInterval(pairWatch); return; }
+    await ctx.refreshBridges();
+    if ((ctx.bridges || []).some((b) => !b.revoked && !p.known.has(b.bridge_id))) { ctx.pairing = null; clearInterval(pairWatch); toast('The Bridge is paired. Next: run it and scan the WhatsApp code on that computer.'); ctx.render(); }
+  }, 10000);
+}
+// ---- the chat connection of a real hotel: the Bridge's heartbeat, pairing, the chats it reads, pause/resume, revoke.
+// Status words (core/channels.js + shell.js): Connected only when a Bridge reported in within 3 minutes AND says
+// WhatsApp is linked; otherwise Waiting to pair / No heartbeat / Not linked / Paused. Sending: this app never
+// switches it on (it stays OFF for the first real test); the Bridge itself also needs it switched on on its computer.
+const sendPill = (on) => `<span class="pill ${on ? 'peach' : 'sage'}" data-send-state>${on ? 'Send is ON' : 'Send is OFF'}</span>`;
+const staffNumbers = () => [...new Set(S().staff.filter((x) => x.active !== false && x.phone).map((x) => String(x.phone).replace(/\D/g, '')).filter((d) => d.length >= 7))];
+function chatsCard(b) {
+  const groups = Array.isArray(b.state?.groups) ? b.state.groups : [];
+  const saved = ui.listenSaved?.[b.bridge_id];
+  const draft = ui.listenDraft?.[b.bridge_id];
+  const reading = saved || (b.state?.reading ? { groups: b.state.reading.groups || [], staff: b.state.reading.staff || 0 } : null);
+  const readsStaff = !!(saved ? saved.staff.length : reading?.staff);
+  const on = new Set(draft ? draft.groups : reading?.groups || []);
+  const staffOn = draft ? draft.staff : readsStaff;
+  const nums = staffNumbers();
+  const list = groups.length
+    ? `<div class="stack-s" role="group" aria-label="WhatsApp groups">${groups.map((g) => `<label class="check"><input type="checkbox" data-listen-group="${esc(g.id)}" data-bid="${esc(b.bridge_id)}" ${on.has(g.id) ? 'checked' : ''}> <span>${esc(g.name || 'Unnamed group')}</span></label>`).join('')}</div>`
+    : `<p class="muted small" style="margin:0">${b.state?.whatsapp === 'ok' ? 'This WhatsApp is in no groups yet. Create the work group on the hotel phone; it appears here within a minute.' : 'The groups appear here once WhatsApp is linked on the Bridge computer.'}</p>`;
+  return `<div class="chats-pick" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b>Chats it reads</b>
+      <p class="muted small" style="margin:4px 0 8px">${reading && ((reading.groups || []).length || readsStaff) ? `Now: ${(reading.groups || []).length} group${(reading.groups || []).length === 1 ? '' : 's'}${readsStaff ? ', and 1-to-1 chats from staff in the directory' : ''}.` : 'Nothing chosen yet, so it reads nothing.'} Private chats and other groups are never read.</p>
+      ${list}
+      ${toggle(`data-listen-staff data-bid="${esc(b.bridge_id)}"`, staffOn, 'Also read 1-to-1 chats from staff', { hint: nums.length ? `${nums.length} ${nums.length === 1 ? 'person' : 'people'} in Staff have a WhatsApp number.` : 'Nobody in Staff has a WhatsApp number yet.', disabled: !nums.length })}
+      <div class="row" style="margin-top:8px"><button class="btn small" type="button" data-sact="listen-save" data-id="${esc(b.bridge_id)}">Save chats</button></div></div>`;
+}
 function bridgeCards() {
   const st = bridgeStatus();
-  const list = (ctx.bridges || []).slice().sort((a, b) => Number(a.revoked) - Number(b.revoked));
+  const all = ctx.bridges || [];
+  const live = all.filter((b) => !b.revoked).sort((a, b) => String(b.last_seen_at || '').localeCompare(String(a.last_seen_at || '')));
+  const gone = all.filter((b) => b.revoked);
+  const sending = live.some((b) => b.send_enabled && !b.paused);
   const one = (b) => {
     const wa = b.state?.whatsapp;
-    const bs = b.revoked ? { label: 'Revoked', tone: 'bad' } : connectionStatus({ demo: false, status: b.paused ? 'paused' : 'ok', heartbeatAt: b.last_seen_at, bridgeStatus: wa === 'ok' ? 'linked' : wa || 'unknown' });
+    const bs = connectionStatus({ demo: false, status: b.paused ? 'paused' : 'ok', heartbeatAt: b.last_seen_at, bridgeStatus: wa === 'ok' ? 'linked' : wa || 'unknown' });
     const confirm = ui.revokeAsk === b.bridge_id;
-    return `<div class="card" data-bridge="${esc(b.bridge_id)}"><div class="spread"><div><b>${esc(b.name)}</b>${b.version ? ` <small class="muted">v${esc(b.version)}</small>` : ''}<br><small class="muted">Last heartbeat ${b.last_seen_at ? ago(b.last_seen_at) : 'never'} · WhatsApp ${esc(wa === 'ok' ? 'linked' : wa ? String(wa).replace(/_/g, ' ') : 'not reported')} · Sending ${b.send_enabled ? 'on' : 'off'}</small></div><span class="pill ${tone(bs)}">${esc(bs.label)}</span></div>
-      ${b.revoked ? '<p class="muted small" style="margin:8px 0 0">Its key no longer works. Pair a new Bridge to connect again.</p>' : `<div class="row acts"><button class="btn small ghost" type="button" data-sact="bridge-pause" data-id="${esc(b.bridge_id)}" data-on="${b.paused ? 'resume' : 'pause'}">${b.paused ? 'Resume reading' : 'Pause reading'}</button>${confirm ? `<button class="btn small" type="button" data-sact="bridge-revoke" data-id="${esc(b.bridge_id)}">Yes, revoke it</button><button class="btn small ghost" type="button" data-sact="bridge-revoke-no">Keep it</button>` : `<button class="btn small ghost" type="button" data-sact="bridge-revoke-ask" data-id="${esc(b.bridge_id)}">Revoke</button>`}</div>
-      <p class="muted small" style="margin:8px 0 0">${b.send_enabled ? 'Sending is on: messages you approve are sent by this Bridge.' : 'Sending is off: messages you approve are sent by hand. Switching sending on is not in the app yet.'}</p>`}</div>`;
+    const waWord = wa === 'ok' ? 'linked' : wa === 'needs_scan' ? 'waiting for the scan' : wa ? String(wa).replace(/_/g, ' ') : 'not reported';
+    return `<div class="card" data-bridge="${esc(b.bridge_id)}"><div class="spread"><div><b>${esc(b.name)}</b>${b.version ? ` <small class="muted">v${esc(b.version)}</small>` : ''}</div><span class="pill ${tone(bs)}">${esc(bs.label)}</span></div>
+      <div class="sum" style="margin-top:8px"><div><span>Last heartbeat</span><span>${b.last_seen_at ? `${ago(b.last_seen_at)} (${hhmm(b.last_seen_at)})` : 'never'}</span></div><div><span>WhatsApp</span><span>${esc(waWord)}${b.state?.number_end ? ` · number ending ${esc(b.state.number_end)}` : ''}</span></div><div><span>Sending</span><span>${sendPill(!!b.send_enabled)}</span></div>${Number(b.state?.buffered) ? `<div><span>Waiting to upload</span><span>${Number(b.state.buffered)}</span></div>` : ''}</div>
+      ${bs.detail ? `<p class="muted small" style="margin:8px 0 0">${esc(bs.detail)}</p>` : ''}
+      ${chatsCard(b)}
+      <p class="muted small" style="margin:10px 0 0">${b.send_enabled ? 'Sending is on in Turndown for this Bridge: messages you approve go to its queue, and it sends them only if sending is also allowed on its computer.' : 'Send is OFF: this Bridge only reads. Messages you approve are sent by you, by hand. Switching sending on is not in the app.'}</p>
+      <div class="row acts"><button class="btn small ghost" type="button" data-sact="bridge-pause" data-id="${esc(b.bridge_id)}" data-on="${b.paused ? 'resume' : 'pause'}">${b.paused ? 'Resume reading' : 'Pause reading'}</button>${confirm ? `<button class="btn small" type="button" data-sact="bridge-revoke" data-id="${esc(b.bridge_id)}">Yes, revoke it</button><button class="btn small ghost" type="button" data-sact="bridge-revoke-no">Keep it</button>` : `<button class="btn small ghost" type="button" data-sact="bridge-revoke-ask" data-id="${esc(b.bridge_id)}">Revoke</button>`}</div>
+      ${confirm ? '<p class="small" style="margin:6px 0 0">Revoking stops this Bridge at once: its key stops working, it reads and sends nothing more. To connect again you pair a new one.</p>' : ''}</div>`;
   };
   const code = ctx.pairing && ctx.pairing.until > Date.now() ? ctx.pairing : null;
-  return `${HONEST}
-    <h2>The link</h2>
-    <div class="card flat"><div class="spread"><b>Status</b><span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span></div><p class="muted small" style="margin:8px 0 0">${esc(st.detail || '')} Connected only when a Bridge reported in within the last 3 minutes and says WhatsApp is linked.${ctx.bridgesError ? ` (Could not read the Bridges: ${esc(ctx.bridgesError)})` : ''}</p></div>
-    ${list.map(one).join('')}
-    <div class="card"><h3>Pair a Bridge</h3>${code ? `<p style="margin:0 0 8px">Pairing code: <b class="pair-code" style="font-size:1.4rem;letter-spacing:.12em">${esc(code.code)}</b></p><p class="small" style="margin:0">On the Bridge computer run <code>turndown-bridge pair ${esc(code.code)}</code>. It works once, until ${hhmm(new Date(code.until).toISOString())}.</p>` : '<p style="margin:0 0 8px">A one-time code links a Bridge to this hotel only. It works for 10 minutes.</p>'}
-      <div class="row" style="margin-top:10px"><button class="btn small${code ? ' ghost' : ''}" type="button" data-sact="pair-code">${code ? 'Make a new code' : 'Create a pairing code'}</button><button class="btn small ghost" type="button" data-sact="bridges-refresh">Check the status now</button></div></div>`;
+  const cmd = code ? `turndown-bridge pair ${code.code}` : '';
+  return `<h2>The link</h2>
+    <div class="card flat"><div class="spread"><b>Status</b><span class="row" style="gap:6px;margin:0"><span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>${sendPill(sending)}</span></div>
+      <p class="muted small" style="margin:8px 0 0">${esc(st.detail || '')} Connected only when a Bridge reported in within the last 3 minutes and says WhatsApp is linked.${ctx.bridgesError ? ` (Could not read the Bridges: ${esc(ctx.bridgesError)})` : ''}</p></div>
+    ${live.map(one).join('')}
+    <div class="card"><h3>${live.length ? 'Pair another Bridge' : 'Pair a Bridge'}</h3>${code ? `<p style="margin:0 0 4px">Pairing code</p><p class="pair-code" data-pair-code style="font:700 1.6rem/1.2 ui-monospace,Menlo,monospace;letter-spacing:.12em;margin:0 0 8px">${esc(code.code)}</p>
+      <ol class="small" style="margin:0 0 8px;padding-left:20px"><li>On the hotel computer, in the Bridge folder, run <code class="copy-src">${esc(cmd)}</code></li><li>Then run <code>turndown-bridge run</code> and leave it running.</li><li>On that computer open <code>127.0.0.1:8788</code> and scan the code with the hotel phone (WhatsApp, Linked devices).</li></ol>
+      <p class="muted small" style="margin:0">Works once, until ${hhmm(new Date(code.until).toISOString())}. This page checks for the new Bridge every 10 seconds.</p>` : '<p style="margin:0">A one-time code links a Bridge to this hotel only. It works for 10 minutes. The Bridge starts with sending OFF.</p>'}
+      <div class="row" style="margin-top:10px"><button class="btn small${code ? ' ghost' : ''}" type="button" data-sact="pair-code">${code ? 'Make a new code' : 'Create pairing code'}</button>${code ? `<button class="btn small" type="button" data-sact="copy-pair">${icon('copy')} Copy command</button>` : ''}<button class="btn small ghost" type="button" data-sact="bridges-refresh">Check the status now</button></div></div>
+    ${gone.length ? `<details class="card"><summary><b>Revoked Bridges (${gone.length})</b></summary><ul class="plain small" style="margin:8px 0 0">${gone.map((b) => `<li>${esc(b.name)}: its key no longer works${b.last_seen_at ? `, last heartbeat ${shortDate(b.last_seen_at)} ${hhmm(b.last_seen_at)}` : ''}.</li>`).join('')}</ul></details>` : ''}
+    ${HONEST}`;
 }
 function demoConnections() {
   const s = S();
@@ -290,6 +337,13 @@ export function settingsChange(e) {
   const el = e.target;
   const s = S();
   if (!s) return;
+  // The chats a Bridge reads: ticks are kept as a draft until "Save chats", so the status refresh does not undo them.
+  if (el.dataset.listenGroup != null || el.dataset.listenStaff != null) {
+    const bid = el.dataset.bid;
+    const box = (sel) => [...document.querySelectorAll(`${sel}[data-bid="${CSS.escape(bid)}"]`)];
+    ui.listenDraft = { ...(ui.listenDraft || {}), [bid]: { groups: box('[data-listen-group]').filter((x) => x.checked).map((x) => x.dataset.listenGroup), staff: !!box('[data-listen-staff]')[0]?.checked } };
+    return;
+  }
   const who = by();
   const at = new Date();
   if (el.dataset.auto) {
@@ -517,9 +571,26 @@ export async function settingsClick(e) {
         el.disabled = true;
         try {
           const code = await rpc('bridge_create_pairing', { pid: s.hotelId }, await ctx.hotelDeps());
-          ctx.pairing = { code, until: Date.now() + 10 * 60000 };
+          ctx.pairing = { code, until: Date.now() + 10 * 60000, known: new Set((ctx.bridges || []).map((b) => b.bridge_id)) };
           toast('Pairing code ready: it works once, for 10 minutes');
+          watchPairing();
         } catch (err) { toast(`No code: ${err.message}`); }
+        el.disabled = false;
+        return ctx.render();
+      }
+      case 'copy-pair': return ctx.pairing ? copyText(`turndown-bridge pair ${ctx.pairing.code}`, 'Command copied') : null;
+      case 'listen-save': {
+        const bid = el.dataset.id;
+        const groups = [...document.querySelectorAll(`[data-listen-group][data-bid="${CSS.escape(bid)}"]:checked`)].map((x) => x.dataset.listenGroup);
+        const staffBox = document.querySelector(`[data-listen-staff][data-bid="${CSS.escape(bid)}"]`);
+        const val = { groups, staff: staffBox?.checked ? staffNumbers() : [] };
+        el.disabled = true;
+        try {
+          await rpc('bridge_control', { bid, action: 'listen', val }, await ctx.hotelDeps());
+          ui.listenSaved = { ...(ui.listenSaved || {}), [bid]: val };
+          if (ui.listenDraft) delete ui.listenDraft[bid];
+          toast(groups.length || val.staff.length ? 'Saved: the Bridge reads only these chats, from its next heartbeat (within a minute)' : 'Saved: the Bridge reads no chats');
+        } catch (err) { toast(`Not saved: ${err.message}`); }
         el.disabled = false;
         return ctx.render();
       }
@@ -611,9 +682,9 @@ export function viewSettings() {
   const p = s.policy;
   const link = reportLink();
   const cards = [
-    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel name, rooms, floors and common areas.', [['Hotel', esc(s.name)], ['Rooms', esc(roomSummary(s, { short: true }))], ...(real() ? [['Time zone', esc(zoneLabel())]] : [])]),
+    card('hotel', 'hotel', 'Hotel details & room list', 'Hotel name, rooms, floors, common areas and your property system (PMS).', [['Hotel', esc(s.name)], ['Rooms', esc(roomSummary(s, { short: true }))], ...(real() ? [['Time zone', esc(zoneLabel())]] : []), ['PMS', '<span class="pill soon">Coming soon</span>']]),
     card('staff', 'users', 'Staff & assignments', 'Add staff, departments and who may take over.', [['Staff', `${s.staff.length} staff`], ['Teams', `${n('management')} management, ${n('housekeeping')} housekeeping, ${n('maintenance')} maintenance, ${n('front_desk')} front desk`]]),
-    card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>`], ...(st.state === 'none' && !s.demo ? [['Next step', '<button type="button" class="linkbtn" data-sact="open" data-k="chat">Pair a Bridge</button>']] : []), ['Last received', esc(lastReceived(s))]]),
+    card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>`], ...(st.state === 'none' && !s.demo ? [['Next step', '<button type="button" class="linkbtn" data-sact="open" data-k="chat">Create pairing code</button>']] : []), ...(!s.demo && ctx.bridges ? [['Sending', sendPill(bridgeSends())]] : []), ['Last received', esc(lastReceived(s))]]),
     card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ...(s.demo ? [['Pause', onOff((s.connections[0] || {}).status === 'paused')]] : [])]),
     card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} ${s.users.length === 1 ? 'person' : 'people'}`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
     card('billing', 'card', 'Plan and billing', 'Your plan, receipts, payment details and help.', [...planCardRows(), ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : '<span class="pill soon">Coming soon</span>']], 'Open'),

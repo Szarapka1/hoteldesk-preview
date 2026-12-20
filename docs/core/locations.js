@@ -1,6 +1,6 @@
 // locations.js: where a job is (a room or a common area) and which department owns it.
 // Pure functions, no model. Words are normalised the same way parse.js normalises messages.
-import { normalise, extractRoom, MAINTENANCE_CATEGORIES } from './parse.js?v=20';
+import { normalise, extractRoom, MAINTENANCE_CATEGORIES } from './parse.js?v=21';
 
 export const DEPARTMENTS = {
   housekeeping: { label: 'Housekeeping' },

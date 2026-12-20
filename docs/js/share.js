@@ -1,11 +1,11 @@
 // share.js (Turndown): lands here from the phone's Share sheet (via sw.js), or with ?text= for a plain link share.
-import { shareToText } from '../core/share.js?v=20';
+import { shareToText } from '../core/share.js?v=21';
 const view = document.getElementById('view');
 (async () => {
   let data = null;
   try {
-    // pack 20's name first; the older names in case a share arrived through a previous service worker
-    for (const name of ['turndown-share-v20', 'turndown-share-v19', 'turndown-share-v1']) {
+    // pack 21's name first; the older names in case a share arrived through a previous service worker
+    for (const name of ['turndown-share-v21', 'turndown-share-v20', 'turndown-share-v19', 'turndown-share-v1']) {
       const c = await caches.open(name);
       const r = await c.match('/share-data');
       if (r) { data = await r.json(); await c.delete('/share-data'); break; }

@@ -4,9 +4,9 @@
 //   -> monitor(now) -> apply_inbox (apply_changes + mark the rows processed, one transaction).
 // Runs in a manager's open app (js/data.js) and in the process-inbox Edge Function (supabase/functions), with the
 // same code. The I/O is passed in; nothing here talks to the network.
-import { ingest, NUDGE } from './conversation.js?v=20';
-import { monitor } from './monitor.js?v=20';
-import { fromServer, snapshot, diff, isStale } from './sync.js?v=20';
+import { ingest, NUDGE } from './conversation.js?v=21';
+import { monitor } from './monitor.js?v=21';
+import { fromServer, snapshot, diff, isStale } from './sync.js?v=21';
 
 export const REPORT_CHAT = 'report-link';
 const digitsOf = (x) => String(x || '').replace(/\D/g, '');
@@ -14,8 +14,12 @@ const digitsOf = (x) => String(x || '').replace(/\D/g, '');
 // A bridge_inbox row as the message the engine reads.
 export function inboxMessage(row, s) {
   const report = row.chat === REPORT_CHAT;
-  const digits = digitsOf(row.sender);
-  const byPhone = /^[\s+\d()-]+$/.test(String(row.sender || '')) && digits.length >= 7 ? s.staff.find((x) => digitsOf(x.phone) === digits) : null;
+  // The Bridge writes "Name (+15550100001)" when WhatsApp gave both, or just the number, or just the name.
+  const raw = String(row.sender || '').trim();
+  const both = /^(.*\S)\s*\((\+?[\d\s()-]{7,20})\)$/.exec(raw);
+  const name = report ? raw : both ? both[1] : /^[\s+\d()-]+$/.test(raw) ? '' : raw;
+  const digits = report ? '' : digitsOf(both ? both[2] : /^[\s+\d()-]+$/.test(raw) ? raw : '');
+  const byPhone = digits.length >= 7 ? s.staff.find((x) => digitsOf(x.phone) === digits) : null;
   const media = row.media && typeof row.media === 'object' ? row.media : null;
   let photo = null;
   let voice = null;
@@ -32,7 +36,7 @@ export function inboxMessage(row, s) {
     hotelId: s.hotelId,
     chat: report ? 'Staff report link' : row.chat_name || row.chat || 'WhatsApp chat',
     from: byPhone?.id || null,
-    fromName: byPhone?.name || String(row.sender || '').trim() || 'Someone',
+    fromName: byPhone?.name || name || (digits ? `+${digits}` : '') || 'Someone',
     at: row.sent_at || row.received_at || new Date().toISOString(),
     text: String(row.body || ''),
     photo,

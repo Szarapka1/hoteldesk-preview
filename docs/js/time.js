@@ -1,6 +1,6 @@
 // time.js: how the app reads and writes times. A real hotel: the real time, in the hotel's own time zone (setZone()
 // once its record is loaded), wherever the manager's browser is. The demo hotel: the browser's zone, on the demo clock.
-import { wall, zoned, dayStart, ymd, validZone } from '../core/tz.js?v=20';
+import { wall, zoned, dayStart, ymd, validZone } from '../core/tz.js?v=21';
 
 let zone = null;
 export function setZone(tz) { zone = tz && validZone(tz) ? tz : null; }

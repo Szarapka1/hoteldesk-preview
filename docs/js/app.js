@@ -3,33 +3,33 @@
 // Signed out it runs the clearly labelled DEMO hotel kept in this browser (on the demo clock). Signed in it runs the
 // person's own hotel from its database (js/data.js), on the real clock in the hotel's time zone, with what their role
 // allows (core/access.js).
-import * as data from './data.js?v=20';
-import { icon, logoMark } from './icons.js?v=20';
+import * as data from './data.js?v=21';
+import { icon, logoMark } from './icons.js?v=21';
 import {
   ctx, esc, $, ago, hhmm, dayTime, me, may, mayWork, managesHotel, isPerson, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
   thumb, photoOf, hydratePhotos, emptyState, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate, bridgeStatus, bridgeSends,
   isHeld, WAIT_WORDS,
-} from './shell.js?v=20';
-import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=20';
-import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=20';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=20';
-import { loadPlan, planBanner, planReturn } from './plan.js?v=20';
+} from './shell.js?v=21';
+import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=21';
+import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=21';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=21';
+import { loadPlan, planBanner, planReturn } from './plan.js?v=21';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention,
   setWaiting, endWaiting, WAIT_REASONS, locationHistory, openAttention, ticketById,
-} from '../core/conversation.js?v=20';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=20';
-import { draftFromManager, confirmDraft } from '../core/create.js?v=20';
-import { prepareHandover } from '../core/handover.js?v=20';
-import { handSendLinks } from '../core/channels.js?v=20';
-import { createDraft, approve } from '../core/outbox.js?v=20';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=20';
-import { locationLabel, extractLocation } from '../core/locations.js?v=20';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=20';
-import { authStorage } from './session.js?v=20';
-import { readPhoto, photoBlob } from './photo.js?v=20';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=20';
+} from '../core/conversation.js?v=21';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=21';
+import { draftFromManager, confirmDraft } from '../core/create.js?v=21';
+import { prepareHandover } from '../core/handover.js?v=21';
+import { handSendLinks } from '../core/channels.js?v=21';
+import { createDraft, approve } from '../core/outbox.js?v=21';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=21';
+import { locationLabel, extractLocation } from '../core/locations.js?v=21';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=21';
+import { authStorage } from './session.js?v=21';
+import { readPhoto, photoBlob } from './photo.js?v=21';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=21';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -222,21 +222,20 @@ function timelineFor(t) {
   const items = [];
   const who = (by) => (by === 'nudge' ? 'Nudge' : actorName(by));
   // The manager's own assignment is part of "Manager created ticket"; recurring faults show on the Rooms page.
-  const mgrAssign = t.source === 'manager' ? t.events.find((e) => e.type === 'state' && e.to === 'assigned' && isPerson(e.by)) : null;
   for (const e of t.events) {
     const auto = e.by === 'nudge' || e.auto;
-    if (e === mgrAssign || e.type === 'recurring') continue;
+    if (e.type === 'recurring') continue;
     const m = e.messageId ? s.messages[e.messageId] : null;
     let title = '';
     let sub = '';
-    if (e.type === 'created') { title = auto || t.source !== 'manager' ? 'Nudge created ticket' : 'Manager created ticket'; sub = auto && m ? `From ${first(m.fromName)}'s message in the staff chat` : t.source === 'manager' ? `${actorName(e.by)}${mgrAssign ? `, assigned to ${first(actorName(mgrAssign.assignee))}` : ' in Turndown'}` : ''; }
+    if (e.type === 'created') { title = auto || t.source !== 'manager' ? 'Nudge created ticket' : 'Manager created ticket'; sub = auto && m ? `From ${first(m.fromName)}'s message in the staff chat` : t.source === 'manager' ? `${actorName(e.by)} in Turndown` : ''; }
     else if (e.type === 'photo') { const fromStaff = m && m.from && s.staff.some((x) => x.id === m.from); title = fromStaff && (t.source === 'manager' || t.messageIds[0] !== m.id) ? 'Worker replied with photo' : fromStaff ? 'Worker reported with photo' : 'Photo logged as evidence'; sub = m ? `${first(m.fromName)}${m.text ? ': “' + m.text + '”' : ''}` : ''; }
     else if (e.type === 'state') {
-      const to = { assigned: `Assigned to ${first(actorName(e.assignee))}`, accepted: 'Status set to Accepted', in_progress: 'Status set to In progress, work acknowledged', done: 'Status set to Completed', verified: 'Signed off', open: 'Back to unassigned', cancelled: 'Cancelled' }[e.to] || e.to;
+      const to = { assigned: `Assigned to ${actorName(e.assignee)}`, accepted: 'Status set to Accepted', in_progress: 'Status set to In progress, work acknowledged', done: 'Status set to Completed', verified: 'Signed off', open: 'Back to unassigned', cancelled: 'Cancelled' }[e.to] || e.to;
       title = auto ? 'Nudge updated ticket' : `${who(e.by)} updated ticket`;
       sub = to + (m && m.text && !['assigned', 'in_progress'].includes(e.to) ? ` (“${m.text}”)` : '');
       if (e.to === 'done' && e.reason) sub = `${e.unassigned ? 'Completed with nobody assigned' : 'Status set to Completed'}. Reason: ${e.reason}`;
-      if (!auto && e.to === 'assigned') { title = `${who(e.by)} assigned ${first(actorName(e.assignee))}`; sub = ''; }
+      if (e.to === 'assigned') { title = auto ? `Nudge assigned ${actorName(e.assignee)}` : `${who(e.by)} assigned ${actorName(e.assignee)}`; sub = m && m.text ? `From the message “${m.text}”` : ''; }
     } else if (e.type === 'reassigned') { title = auto ? 'Nudge reassigned ticket' : `${who(e.by)} reassigned ticket`; sub = `To ${actorName(e.assignee)}${e.reassignment === 'confirmed' ? ', a volunteer in the same team' : ''}`; }
     else if (e.type === 'recorded') { title = 'Recorded in room history'; }
     else if (e.type === 'duplicate') { title = 'Same issue reported again'; sub = e.note || ''; }
@@ -609,7 +608,7 @@ function viewHandover() {
         <section class="card"><div class="panel-h"><h2>Handover note</h2>${may('manage') ? `<button class="btn small ghost" data-act="ho-edit">${ui.hoEdit ? 'Done editing' : 'Edit'}</button>` : ''}</div>
           <label class="sr" for="ho-text">Handover note</label><textarea id="ho-text" class="note-box" rows="12" ${ui.hoEdit ? '' : 'readonly'}>${esc(ui.hoText)}</textarea>
           ${may('manage') ? `<div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="ho-approve">Approve &amp; share</button></div>
-          <p class="muted small ho-what" style="margin:8px 0 0">${s.demo ? 'Demo: approving keeps the note on this device, under Approved handovers. Nothing is sent to anyone.' : `Approving saves this note in ${esc(s.name)}'s record under your name (listed below under Approved handovers). Turndown sends it to nobody, not even through a Bridge: next you choose how to share it yourself (WhatsApp, SMS, email or copy) from your own phone.`}</p>` : ''}
+          <p class="muted small ho-what" style="margin:8px 0 0">${s.demo ? 'Demo: approving keeps the note on this device, under Approved handovers. It stays inside the app. Nothing is sent to anyone.' : `Approving saves this note in ${esc(s.name)}'s record under your name (listed below under Approved handovers). It stays inside the app: Turndown sends it to nobody, not even through a Bridge. If you want to, share it yourself (WhatsApp, SMS, email or copy) from your own phone.`}</p>` : ''}
 </section>
         ${(s.handovers || []).length ? `<section class="card"><h2>Approved handovers</h2><ul class="plain">${s.handovers.slice(0, 5).map((x) => `<li><b>${esc(x.shiftName)}</b> <small class="muted">${dayTime(x.at)} · ${esc(actorName(x.by))}</small></li>`).join('')}</ul></section>` : ''}
       </div>

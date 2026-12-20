@@ -60,6 +60,8 @@ export function handSendLinks({ phone, body, email }) {
 //  - the demo hotel says "Connected (demo)" (never plain "Connected"), because nothing real is linked;
 //  - a real hotel's status comes ONLY from the Bridge heartbeat (public.bridges.last_seen_at and state; online = within 3 minutes, as bridge.sql);
 //    it says "Connected" only when a heartbeat arrived within `freshMinutes` and the Bridge reports itself linked.
+// Real labels: Connected | Not linked (heartbeat fresh, WhatsApp not linked) | No heartbeat (never, or over 3 minutes)
+// | Paused; "Waiting to pair" (no Bridge at all) is decided by the caller (js/shell.js bridgeStatus).
 // conn: { demo, status, lastSeen (demo: last message), heartbeatAt, bridgeStatus }
 export function connectionStatus(conn = {}, now = new Date(), { freshMinutes = 3 } = {}) {
   const t = new Date(now).getTime();
@@ -69,10 +71,10 @@ export function connectionStatus(conn = {}, now = new Date(), { freshMinutes = 3
     if (conn.status === 'down' || mins(conn.lastSeen) > (conn.offlineMinutes || 10)) return { state: 'down', label: 'Not receiving (demo)', tone: 'bad' };
     return { state: 'connected', label: 'Connected (demo)', tone: 'ok' };
   }
-  if (conn.status === 'paused') return { state: 'paused', label: 'Paused', tone: 'warn' };
-  if (!conn.heartbeatAt) return { state: 'none', label: 'Paired, not reported in yet', tone: 'warn', detail: 'The Bridge is paired but has not reported in yet: start it on the hotel computer.' };
+  if (conn.status === 'paused') return { state: 'paused', label: 'Paused', tone: 'warn', detail: 'Paused in Turndown: the Bridge reads nothing until you resume it.' };
+  if (!conn.heartbeatAt) return { state: 'never', label: 'No heartbeat', tone: 'warn', detail: 'Paired, but the Bridge has not reported in yet: start it on the hotel computer (turndown-bridge run).' };
   const age = mins(conn.heartbeatAt);
-  if (age > freshMinutes) return { state: 'stale', label: 'No heartbeat', tone: 'bad', detail: `Last heartbeat ${Math.round(age)} min ago.` };
-  if (conn.bridgeStatus && conn.bridgeStatus !== 'linked') return { state: 'unlinked', label: conn.bridgeStatus === 'logged_out' ? 'WhatsApp unlinked' : 'Bridge running, WhatsApp not linked', tone: 'warn' };
+  if (age > freshMinutes) return { state: 'stale', label: 'No heartbeat', tone: 'bad', detail: `Last heartbeat ${Math.round(age)} min ago: the Bridge computer is off, asleep or offline, or the program stopped.` };
+  if (conn.bridgeStatus && conn.bridgeStatus !== 'linked') return { state: 'unlinked', label: 'Not linked', tone: 'warn', detail: conn.bridgeStatus === 'logged_out' ? 'The Bridge is running, but WhatsApp unlinked it. Restart it on the hotel computer and scan the new code at 127.0.0.1:8788.' : 'The Bridge is running, but WhatsApp is not linked yet: on the hotel computer open 127.0.0.1:8788 and scan the code with the hotel phone.' };
   return { state: 'connected', label: 'Connected', tone: 'ok' };
 }

@@ -1,16 +1,16 @@
 // shell.js: what every page of the Turndown manager app shares: the record (ctx.S, the demo or the hotel's own),
 // the signed-in person and what they may do, small rendering helpers, the sheet/panel and toasts.
-import { icon } from './icons.js?v=20';
-import { CATEGORY_LABELS } from '../core/parse.js?v=20';
-import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=20';
-import { DEMO_USERS } from '../core/demo.js?v=20';
-import { ACTIVE_STATES } from '../core/tickets.js?v=20';
-import { openAttention } from '../core/conversation.js?v=20';
-import { connectionStatus } from '../core/channels.js?v=20';
-import { authStorage, readJsonItem, USER_KEY } from './session.js?v=20';
-import { can } from '../core/access.js?v=20';
-import { photoUrl, cachedPhotoUrl } from './data.js?v=20';
-import { ago, hhmm, dayTime } from './time.js?v=20';
+import { icon } from './icons.js?v=21';
+import { CATEGORY_LABELS } from '../core/parse.js?v=21';
+import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=21';
+import { DEMO_USERS } from '../core/demo.js?v=21';
+import { ACTIVE_STATES } from '../core/tickets.js?v=21';
+import { openAttention } from '../core/conversation.js?v=21';
+import { connectionStatus } from '../core/channels.js?v=21';
+import { authStorage, readJsonItem, USER_KEY } from './session.js?v=21';
+import { can } from '../core/access.js?v=21';
+import { photoUrl, cachedPhotoUrl } from './data.js?v=21';
+import { ago, hhmm, dayTime } from './time.js?v=21';
 export { ago, hhmm, dayTime };
 
 export const ctx = { S: null, ui: {}, render: () => {} };
@@ -75,7 +75,7 @@ export function toast(msg, ms = 3400) {
 // managers): "Connected" only when a Bridge reported in within 3 minutes AND says WhatsApp is linked.
 export function bridgeStatus(now = new Date()) {
   const live = (ctx.bridges || []).filter((b) => !b.revoked);
-  if (!live.length) return { state: 'none', label: 'No Bridge paired yet', tone: 'warn', detail: 'Nothing reads the staff WhatsApp chat until a Bridge is paired (a one-time code, below). The report link and New ticket work meanwhile.' };
+  if (!live.length) return { state: 'none', label: 'Waiting to pair', tone: 'warn', detail: 'No Bridge is paired yet, so nothing reads the staff WhatsApp chat. Create a pairing code below and use it on the hotel computer. The report link and New ticket work meanwhile.' };
   const b = [...live].sort((x, y) => String(y.last_seen_at || '').localeCompare(String(x.last_seen_at || '')))[0];
   const wa = b.state?.whatsapp;
   const st = connectionStatus({ demo: false, status: b.paused ? 'paused' : 'ok', heartbeatAt: b.last_seen_at, bridgeStatus: wa === 'ok' ? 'linked' : wa || 'unknown' }, now);
