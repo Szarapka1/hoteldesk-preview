@@ -5,7 +5,7 @@
 // hotel's name, time zone and number of rooms and calls create_hotel(); the first caller becomes its owner.
 // Signed-out visitors never reach this file's network calls: they get the demo hotel (except the report link page,
 // which calls the hotel's anonymous report door with the link's own token).
-import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=23';
+import { SESSION_KEY as SESSION, clearAuth } from './session.js?v=24';
 
 export class HotelError extends Error {
   constructor(message, { kind = 'server', status = 0, code = '' } = {}) {
@@ -62,15 +62,19 @@ const NETWORK = 'Could not reach Turndown. Check the connection and try again.';
 export async function refreshSession({ fetch, storage, session, config }) {
   if (!session?.refresh_token) throw new HotelError('Your sign-in has expired. Please sign in again.', { kind: 'signin' });
   const { url, key } = cfg({ config });
-  let r;
+  let r; let j;
+  // Never wait for ever (pack 24): a refresh that hangs would hold every request behind it.
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), READ_TIMEOUT) : null;
   try {
     r = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
       method: 'POST',
       headers: { apikey: key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: session.refresh_token }),
+      ...(ac ? { signal: ac.signal } : {}),
     });
-  } catch { throw new HotelError(NETWORK, { kind: 'network' }); }
-  const j = await readJson(r);
+    j = await readJson(r);
+  } catch { throw new HotelError(ac?.signal.aborted ? SLOW : NETWORK, { kind: 'network', code: ac?.signal.aborted ? 'timeout' : '' }); } finally { if (timer) clearTimeout(timer); }
   if (!r.ok || !j?.access_token) throw new HotelError('Your sign-in has expired. Please sign in again.', { kind: 'signin', status: r.status });
   const next = { access_token: j.access_token, refresh_token: j.refresh_token || session.refresh_token, expires_at: j.expires_at, user_id: j.user?.id || session.user_id };
   // Supabase rotates the refresh token: the new one must be kept, or the next refresh is refused.
@@ -80,7 +84,12 @@ export async function refreshSession({ fetch, storage, session, config }) {
 
 // One request to the project with the person's token (refreshed first when expired, and once more if the server
 // says 401). anon: the publishable key only (the report link page). raw: a Blob or bytes sent as they are.
-export async function request(path, { method = 'GET', body, raw = null, type = 'application/json', anon = false } = {}, deps) {
+// timeout (ms, pack 24): for READS only (load_hotel, my_hotel, polls). A request that takes longer is given up with a
+// 'network' error (code 'timeout'), so a slow answer never leaves the page waiting for ever. Writes (apply_changes) get
+// no timeout: giving up on one that the database may still finish would risk doing a step twice.
+export const READ_TIMEOUT = 30000;
+export const SLOW = 'Turndown is taking too long to answer. Check the connection and try again.';
+export async function request(path, { method = 'GET', body, raw = null, type = 'application/json', anon = false, timeout = 0 } = {}, deps) {
   const { fetch, storage, now = realNow() } = deps;
   const { url, key } = cfg(deps);
   let session = null;
@@ -90,13 +99,17 @@ export async function request(path, { method = 'GET', body, raw = null, type = '
     if (isExpired(session, now)) session = await refreshSession({ fetch, storage, session, config: deps.config });
   }
   for (let attempt = 0; ; attempt++) {
-    let r;
+    let r; let j;
+    const ac = timeout && typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), timeout) : null;
     try {
       const headers = { apikey: key, Accept: 'application/json', 'Content-Type': raw ? type : 'application/json' };
       if (session) headers.Authorization = `Bearer ${session.access_token}`;
-      r = await fetch(url + path, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
-    } catch { throw new HotelError(NETWORK, { kind: 'network' }); }
-    const j = await readJson(r);
+      try {
+        r = await fetch(url + path, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)), ...(ac ? { signal: ac.signal } : {}) });
+      } catch { throw new HotelError(ac?.signal.aborted ? SLOW : NETWORK, { kind: 'network', code: ac?.signal.aborted ? 'timeout' : '' }); }
+      try { j = await readJson(r); } catch { throw new HotelError(ac?.signal.aborted ? SLOW : NETWORK, { kind: 'network', code: ac?.signal.aborted ? 'timeout' : '' }); }
+    } finally { if (timer) clearTimeout(timer); }
     if (r.ok) return j;
     if (r.status === 401 && attempt === 0 && session) { session = await refreshSession({ fetch, storage, session, config: deps.config }); continue; }
     const code = (j && typeof j === 'object' && j.code) || '';
@@ -105,10 +118,10 @@ export async function request(path, { method = 'GET', body, raw = null, type = '
   }
 }
 
-export const rpc = (name, body, deps) => request(`/rest/v1/rpc/${name}`, { method: 'POST', body: body || {} }, deps);
+export const rpc = (name, body, deps, opts = {}) => request(`/rest/v1/rpc/${name}`, { method: 'POST', body: body || {}, ...opts }, deps);
 export const anonRpc = (name, body, deps) => request(`/rest/v1/rpc/${name}`, { method: 'POST', body: body || {}, anon: true }, deps);
 // A read through the project's REST API (row-level security decides what comes back): path like 'member_invites?select=email'.
-export const select = (path, deps) => request(`/rest/v1/${path}`, {}, deps);
+export const select = (path, deps, opts = {}) => request(`/rest/v1/${path}`, { ...opts }, deps);
 
 // Photos: the private bucket ticket-photos, object names starting with the hotel's id.
 export const PHOTO_BUCKET = 'ticket-photos';
@@ -143,7 +156,7 @@ export function normalizeHotel(x) {
 }
 
 export async function myHotel(deps) {
-  return normalizeHotel(await rpc('my_hotel', {}, deps));
+  return normalizeHotel(await rpc('my_hotel', {}, deps, { timeout: READ_TIMEOUT }));
 }
 
 // create_hotel(p_name, p_tz, p_rooms) as applied on 19 Dec (supabase/turndown-data.sql). Then read it back, so the

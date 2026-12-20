@@ -1,12 +1,12 @@
 // claim-demo.js: the claim page's answers for the DEMO hotel, in this browser only (pack 23). The same ops and the
 // same answers as the claim Edge Function, worked out with the engine's own rules (core/conversation.js claimTicket,
 // handOff, swapJobs) on the demo record (js/store.js). Notices are drafts in the demo record; nothing reaches anyone.
-import * as store from './store.js?v=23';
-import { ticketById, staffById, claimTicket, handOff, swapJobs, mayClaim, claimedBy, chatLangs, draftNotice, approveMessage } from '../core/conversation.js?v=23';
-import { locationLabel } from '../core/locations.js?v=23';
-import { inQuietHours } from '../core/policy.js?v=23';
-import { noticeBody } from '../core/claimtext.js?v=23';
-import { wall } from '../core/tz.js?v=23';
+import * as store from './store.js?v=24';
+import { ticketById, staffById, claimTicket, handOff, swapJobs, mayClaim, claimedBy, chatLangs, draftNotice, approveMessage } from '../core/conversation.js?v=24';
+import { locationLabel } from '../core/locations.js?v=24';
+import { inQuietHours } from '../core/policy.js?v=24';
+import { noticeBody } from '../core/claimtext.js?v=24';
+import { wall } from '../core/tz.js?v=24';
 
 const KEY_SECRETS = 'turndown-demo-claim-secrets'; // { ticketId: { staff, secret } } (the demo's stand-in for claim_secrets)
 const KEY_SWAPS = 'turndown-demo-claim-swaps'; // { id: { ticket, from, to, take, exp, answer } }

@@ -3,22 +3,22 @@
 // staff, rooms and areas through apply_changes (js/data.js); access through set_access; the WhatsApp Bridge through
 // bridge_create_pairing / network_bridges / bridge_control; the report link through my_report_link.
 // Supervisors and view-only people see only their account and help: settings are the owner's and managers'.
-import { icon } from './icons.js?v=23';
-import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, bridgeSends, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=23';
-import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=23';
-import * as data from './data.js?v=23';
-import { clearAuth } from './session.js?v=23';
-import { rpc, select } from './hotel.js?v=23';
-import { qrSvg } from './qr.js?v=23';
-import { sameDay, shortDate, zoneLabel } from './time.js?v=23';
-import { AUTOMATION, isAutomatic, setAutomation, ASSIGN_MODES, assignModeFor } from '../core/policy.js?v=23';
-import { CLAIM_LANGS } from '../core/claimtext.js?v=23';
-import { APP_ROLES, grant, revoke } from '../core/access.js?v=23';
-import { monitor } from '../core/monitor.js?v=23';
-import { connectionStatus } from '../core/channels.js?v=23';
-import { archiveStaff, restoreStaff, openJobsOf, staffGroup, chatLangs, STAFF_GROUP } from '../core/conversation.js?v=23';
-import { COMMON_AREAS } from '../core/locations.js?v=23';
-import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=23';
+import { icon } from './icons.js?v=24';
+import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, bridgeSends, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES, toldBy, chosenChats, bridgeReads, READS, chatsRead } from './shell.js?v=24';
+import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=24';
+import * as data from './data.js?v=24';
+import { clearAuth } from './session.js?v=24';
+import { rpc, select } from './hotel.js?v=24';
+import { qrSvg } from './qr.js?v=24';
+import { sameDay, shortDate, zoneLabel } from './time.js?v=24';
+import { AUTOMATION, isAutomatic, setAutomation, ASSIGN_MODES, assignModeFor } from '../core/policy.js?v=24';
+import { CLAIM_LANGS } from '../core/claimtext.js?v=24';
+import { APP_ROLES, grant, revoke } from '../core/access.js?v=24';
+import { monitor } from '../core/monitor.js?v=24';
+import { connectionStatus } from '../core/channels.js?v=24';
+import { archiveStaff, restoreStaff, openJobsOf, staffGroup, chatLangs, STAFF_GROUP } from '../core/conversation.js?v=24';
+import { COMMON_AREAS } from '../core/locations.js?v=24';
+import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=24';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -270,20 +270,28 @@ function watchPairing() {
 // switches it on (it stays OFF for the first real test); the Bridge itself also needs it switched on on its computer.
 const sendPill = (on) => `<span class="pill ${on ? 'peach' : 'sage'}" data-send-state>${on ? 'Send is ON' : 'Send is OFF'}</span>`;
 const staffNumbers = () => [...new Set(S().staff.filter((x) => x.active !== false && x.phone).map((x) => String(x.phone).replace(/\D/g, '')).filter((d) => d.length >= 7))];
+const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 function chatsCard(b) {
   const groups = Array.isArray(b.state?.groups) ? b.state.groups : [];
-  const saved = ui.listenSaved?.[b.bridge_id];
   const draft = ui.listenDraft?.[b.bridge_id];
-  const reading = saved || (b.state?.reading ? { groups: b.state.reading.groups || [], staff: b.state.reading.staff || 0 } : null);
-  const readsStaff = !!(saved ? saved.staff.length : reading?.staff);
-  const on = new Set(draft ? draft.groups : reading?.groups || []);
-  const staffOn = draft ? draft.staff : readsStaff;
+  const chosen = chosenChats(b);
+  const told = toldBy(b);
+  const on = new Set(draft ? draft.groups : chosen?.groups || []);
+  const staffOn = draft ? draft.staff : !!chosen?.staff;
   const nums = staffNumbers();
-  const list = groups.length
-    ? `<div class="stack-s" role="group" aria-label="WhatsApp groups">${groups.map((g) => `<label class="check"><input type="checkbox" data-listen-group="${esc(g.id)}" data-bid="${esc(b.bridge_id)}" ${on.has(g.id) ? 'checked' : ''}> <span>${esc(g.name || 'Unnamed group')}</span></label>`).join('')}</div>`
+  const nameOf = (jid) => chosen?.rec?.groups?.find((g) => g.jid === jid)?.label || groups.find((g) => g.id === jid)?.name || jid;
+  // The groups the Bridge's WhatsApp is in, plus any chosen group it no longer lists (so a saved tick never vanishes).
+  const rows = [...groups.map((g) => [g.id, g.name || 'Unnamed group', '']), ...(chosen?.groups || []).filter((j) => !groups.some((g) => g.id === j)).map((j) => [j, nameOf(j), ' (not in this WhatsApp\'s list now)'])];
+  const list = rows.length
+    ? `<div class="stack-s" role="group" aria-label="WhatsApp groups">${rows.map(([id, name, note]) => `<label class="check"><input type="checkbox" data-listen-group="${esc(id)}" data-bid="${esc(b.bridge_id)}" ${on.has(id) ? 'checked' : ''}> <span>${esc(name)}${note ? `<small class="muted">${esc(note)}</small>` : ''}</span></label>`).join('')}</div>`
     : `<p class="muted small" style="margin:0">${b.state?.whatsapp === 'ok' ? 'This WhatsApp is in no groups yet. Create the work group on the hotel phone; it appears here within a minute.' : 'The groups appear here once WhatsApp is linked on the Bridge computer.'}</p>`;
+  const n = chosen ? chosen.groups.length : 0;
+  const nowLine = chosen && (n || chosen.staff) ? `Now: ${n} group${n === 1 ? '' : 's'}${n ? ` (${chosen.groups.map(nameOf).join(', ')})` : ''}${chosen.staff ? ', and 1-to-1 chats from staff in the directory' : ''}.` : 'Nothing chosen yet, so it reads nothing.';
+  const confirmLine = !chosen?.rec ? '' : told && sameSet(told.groups, chosen.groups) && !!told.staff === !!chosen.staff
+    ? `The Bridge confirmed this at its last heartbeat${b.last_seen_at ? ` (${hhmm(b.last_seen_at)})` : ''}.`
+    : `Saved${chosen.rec.at ? ` at ${hhmm(chosen.rec.at)}` : ''}. The Bridge takes it at its next heartbeat and confirms it here within about 2 minutes.`;
   return `<div class="chats-pick" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b>Chats it reads</b>
-      <p class="muted small" style="margin:4px 0 8px">${reading && ((reading.groups || []).length || readsStaff) ? `Now: ${(reading.groups || []).length} group${(reading.groups || []).length === 1 ? '' : 's'}${readsStaff ? ', and 1-to-1 chats from staff in the directory' : ''}.` : 'Nothing chosen yet, so it reads nothing.'} Private chats and other groups are never read.</p>
+      <p class="muted small" style="margin:4px 0 8px" data-reads-now>${esc(nowLine)} Private chats and other groups are never read.${confirmLine ? `<br><span data-reads-confirm>${esc(confirmLine)}</span>` : ''}</p>
       ${list}
       ${toggle(`data-listen-staff data-bid="${esc(b.bridge_id)}"`, staffOn, 'Also read 1-to-1 chats from staff', { hint: nums.length ? `${nums.length} ${nums.length === 1 ? 'person' : 'people'} in Staff have a WhatsApp number.` : 'Nobody in Staff has a WhatsApp number yet.', disabled: !nums.length })}
       <div class="row" style="margin-top:8px"><button class="btn small" type="button" data-sact="listen-save" data-id="${esc(b.bridge_id)}">Save chats</button></div></div>`;
@@ -337,16 +345,23 @@ function groupCard() {
   const langs = ui.groupLangs || chatLangs(s);
   let pick = '';
   if (!s.demo) {
+    // Pack 24: the choices are the groups ticked under "Chats it reads" and saved (the hotel's record, else what the
+    // Bridge reports), for Bridges that are not revoked. Nothing else can be picked: the Bridge never posts to a group
+    // it does not read (its own allow-list on its computer is checked again there), and the database queues a group
+    // post only for a group in a live Bridge's listen list.
     const live = (ctx.bridges || []).filter((b) => !b.revoked);
-    const reading = new Set(live.flatMap((b) => (Array.isArray(b.state?.reading?.groups) ? b.state.reading.groups : [])));
     const named = new Map(live.flatMap((b) => (Array.isArray(b.state?.groups) ? b.state.groups : []).map((x) => [x.id, x.name])));
-    const options = [...reading].map((id) => [id, named.get(id) || id]);
+    for (const r of chatsRead(s)) for (const x of r.groups || []) if (!named.get(x.jid) && x.label) named.set(x.jid, x.label);
+    const reading = [...new Set(live.flatMap((b) => chosenChats(b)?.groups || []))].filter((id) => /@g\.us$/.test(id));
+    const options = reading.map((id) => [id, named.get(id) || 'Unnamed group']);
     if (g && !options.some(([id]) => id === g.jid)) options.unshift([g.jid, `${g.label} (the Bridge does not read it now)`]);
-    pick = options.length ? `<label>Staff group<select id="sg-pick"><option value="">None: I post jobs by hand</option>${options.map(([id, n]) => `<option value="${esc(id)}" ${g?.jid === id ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`
-      : '<p class="small muted" style="margin:0">No group to choose yet: tick the work group under "Chats it reads" above and Save chats. The Bridge only posts to a group it reads.</p>';
+    const sel = ui.groupPick !== undefined ? ui.groupPick : g?.jid || '';
+    pick = options.length ? `<label>Staff group<select id="sg-pick"><option value="">None: I post jobs by hand</option>${options.map(([id, n]) => `<option value="${esc(id)}" data-label="${esc(n.replace(/ \(the Bridge does not read it now\)$/, ''))}" ${sel === id ? 'selected' : ''}>${esc(n)} · ${esc(id)}</option>`).join('')}</select></label>
+      <p class="small muted" style="margin:0" data-sg-to>${sel ? `Posts go to the group id <b class="break">${esc(sel)}</b> (never a phone number).` : 'No group: Nudge drafts no posts; you post jobs by hand.'}</p>`
+      : `<p class="small muted" style="margin:0" data-sg-none>No group to choose yet: tick the work group under "Chats it reads" above and press Save chats. ${live.length ? 'The Bridge only posts to a group it reads.' : 'First pair a Bridge (above).'}</p>`;
   }
   return `<h2>Where Nudge posts jobs</h2><div class="card stack-s" data-group-card>
-    <p style="margin:0">New jobs are posted to the staff WhatsApp group with a green On it link, each post after your approval.</p>
+    <p style="margin:0">New jobs get a post for the staff WhatsApp group, with a green On it link. Each post waits for your approval; only then is it queued for the Bridge, which sends it.</p>
     ${g ? `<p class="small" style="margin:0">Now: <b>${esc(g.label)}</b>${s.demo ? ' <span class="pill demo">Demo</span>' : ''} <small class="muted break">${esc(g.jid)}</small></p>` : '<p class="small" style="margin:0">Now: <b>none chosen</b>. Nudge drafts posts once a group is chosen; meanwhile you can post a job by hand from its ticket.</p>'}
     ${pick}
     <fieldset class="chips" style="border:0;padding:0;margin:0"><legend class="small">Languages of the posts (up to 3; the claim page speaks each phone's own)</legend>${Object.entries(CLAIM_LANGS).map(([k, v]) => `<label class="chip ${langs.includes(k) ? 'on' : ''}"><input type="checkbox" class="sr" data-sg-lang="${k}" ${langs.includes(k) ? 'checked' : ''}>${esc(v)}</label>`).join('')}</fieldset>
@@ -454,6 +469,12 @@ export function settingsChange(e) {
     return toast(on ? 'On: your standing approval for "is on it" notices, recorded under your name.' : 'Off: every notice waits for your approval.');
   }
   if (el.id === 'qh-start' || el.id === 'qh-end') { const k = el.id === 'qh-start' ? 'start' : 'end'; const v = el.value; act('quiet hours', (st) => { st.policy = { ...st.policy, quietHours: { ...(st.policy.quietHours || {}), [k]: v } }; pushAudit(st, who, 'setting_changed', `quiet hours ${k} ${v}`, at); }); return; }
+  if (el.id === 'sg-pick') {
+    ui.groupPick = el.value;
+    const to = document.querySelector('[data-sg-to]');
+    if (to) to.innerHTML = el.value ? `Posts go to the group id <b class="break">${esc(el.value)}</b> (never a phone number).` : 'No group: Nudge drafts no posts; you post jobs by hand.';
+    return;
+  }
   if (el.dataset.sgLang) {
     const cur = [...document.querySelectorAll('[data-sg-lang]')].filter((x) => x.checked).map((x) => x.dataset.sgLang);
     if (cur.length > 3) { el.checked = false; return toast('Up to three languages per post.'); }
@@ -655,14 +676,15 @@ export async function settingsClick(e) {
         const pickEl = $('#sg-pick');
         const jid = pickEl ? pickEl.value : cur?.jid || '';
         if (jid && !/^[0-9]{6,30}@g\.us$/.test(jid)) return toast('That is not a WhatsApp group id.');
-        const label = pickEl ? (pickEl.selectedOptions[0]?.textContent || '').replace(/ \(the Bridge does not read it now\)$/, '') || 'Staff chat' : cur?.label || 'Staff chat';
+        const label = pickEl ? pickEl.selectedOptions[0]?.dataset.label || 'Staff chat' : cur?.label || 'Staff chat';
         act('staff group', (st) => {
           const others = (st.connections || []).filter((c) => c.id !== STAFF_GROUP);
           st.connections = jid ? [...others, { id: STAFF_GROUP, kind: 'group', jid, label, langs: langs.length ? langs : ['en'] }] : others;
           pushAudit(st, who, 'setting_changed', jid ? `staff group: ${label}; posts in ${(langs.length ? langs : ['en']).join(', ')}` : 'no staff group: jobs posted by hand', now);
         });
-        ui.groupLangs = null;
-        return toast(jid ? `Jobs are posted to ${label}, each post after your approval.` : 'No staff group: post jobs by hand from their tickets.');
+        ui.groupLangs = null; ui.groupPick = undefined;
+        ctx.render();
+        return toast(jid ? `New jobs get a draft post for ${label}. Each is queued for the Bridge only when you approve it.` : 'No staff group: post jobs by hand from their tickets.');
       }
       case 'save-invite': {
         const v = $('#set-invite').value.trim();
@@ -708,12 +730,23 @@ export async function settingsClick(e) {
         const groups = [...document.querySelectorAll(`[data-listen-group][data-bid="${CSS.escape(bid)}"]:checked`)].map((x) => x.dataset.listenGroup);
         const staffBox = document.querySelector(`[data-listen-staff][data-bid="${CSS.escape(bid)}"]`);
         const val = { groups, staff: staffBox?.checked ? staffNumbers() : [] };
+        const b = (ctx.bridges || []).find((x) => x.bridge_id === bid);
+        const names = new Map((Array.isArray(b?.state?.groups) ? b.state.groups : []).map((g) => [g.id, g.name]));
+        for (const r of chatsRead(s, bid)) for (const g of r.groups || []) if (!names.get(g.jid)) names.set(g.jid, g.label);
         el.disabled = true;
         try {
+          // 1. The Bridge's own list (bridges.listen): the gate the Bridge reads at its heartbeat.
           await rpc('bridge_control', { bid, action: 'listen', val }, await ctx.hotelDeps());
-          ui.listenSaved = { ...(ui.listenSaved || {}), [bid]: val };
+          // 2. The hotel's record of the choice (pack 24), saved with apply_changes like every setting, so the ticks and
+          //    "Where Nudge posts jobs" survive a reload. Staff numbers are not copied here (they are in Staff).
+          const at = new Date().toISOString();
+          act('chats the Bridge reads', (st) => {
+            const others = (st.connections || []).filter((c) => c.id !== READS + bid);
+            st.connections = [...others, { id: READS + bid, kind: 'group', reads: true, bridge: bid, groups: groups.map((jid) => ({ jid, label: String(names.get(jid) || 'Unnamed group').slice(0, 60) })), staff: val.staff.length, at, by: who }];
+            pushAudit(st, who, 'setting_changed', `chats the Bridge reads: ${groups.length ? groups.map((j) => names.get(j) || j).join(', ') : 'no groups'}${val.staff.length ? `, 1-to-1 chats from ${val.staff.length} staff` : ''}`, at);
+          });
           if (ui.listenDraft) delete ui.listenDraft[bid];
-          toast(groups.length || val.staff.length ? 'Saved: the Bridge reads only these chats, from its next heartbeat (within a minute)' : 'Saved: the Bridge reads no chats');
+          toast(groups.length || val.staff.length ? 'Saved: the Bridge reads only these chats from its next heartbeat (within a minute or two)' : 'Saved: the Bridge reads no chats');
         } catch (err) { toast(`Not saved: ${err.message}`); }
         el.disabled = false;
         return ctx.render();

@@ -2,8 +2,8 @@
 // database rows (js/data.js chooses between the two).
 // The demo is rebuilt on every visit until the manager changes something; then it is kept (up to 12 hours) and
 // its clock carries on from the demo moment (js/clock.js, installed here: only the demo runs on the demo clock).
-import { realNow, startedAt, DEMO_START, installDemoClock } from './clock.js?v=23';
-import { makeDemoHotel } from '../core/demo.js?v=23';
+import { realNow, startedAt, DEMO_START, installDemoClock } from './clock.js?v=24';
+import { makeDemoHotel } from '../core/demo.js?v=24';
 
 const KEY = 'turndown-demo-v5'; // v5 (pack 23): the demo has a staff group and assigns first to tap On it (v4: before)
 const MAX_AGE_H = 12;

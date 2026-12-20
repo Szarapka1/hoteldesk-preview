@@ -1,16 +1,16 @@
 // shell.js: what every page of the Turndown manager app shares: the record (ctx.S, the demo or the hotel's own),
 // the signed-in person and what they may do, small rendering helpers, the sheet/panel and toasts.
-import { icon } from './icons.js?v=23';
-import { CATEGORY_LABELS } from '../core/parse.js?v=23';
-import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=23';
-import { DEMO_USERS } from '../core/demo.js?v=23';
-import { ACTIVE_STATES } from '../core/tickets.js?v=23';
-import { openAttention } from '../core/conversation.js?v=23';
-import { connectionStatus } from '../core/channels.js?v=23';
-import { authStorage, readJsonItem, USER_KEY } from './session.js?v=23';
-import { can } from '../core/access.js?v=23';
-import { photoUrl, cachedPhotoUrl } from './data.js?v=23';
-import { ago, hhmm, dayTime } from './time.js?v=23';
+import { icon } from './icons.js?v=24';
+import { CATEGORY_LABELS } from '../core/parse.js?v=24';
+import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=24';
+import { DEMO_USERS } from '../core/demo.js?v=24';
+import { ACTIVE_STATES } from '../core/tickets.js?v=24';
+import { openAttention } from '../core/conversation.js?v=24';
+import { connectionStatus } from '../core/channels.js?v=24';
+import { authStorage, readJsonItem, USER_KEY } from './session.js?v=24';
+import { can } from '../core/access.js?v=24';
+import { photoUrl, cachedPhotoUrl } from './data.js?v=24';
+import { ago, hhmm, dayTime } from './time.js?v=24';
 export { ago, hhmm, dayTime };
 
 export const ctx = { S: null, ui: {}, render: () => {} };
@@ -82,6 +82,29 @@ export function bridgeStatus(now = new Date()) {
   return { ...st, bridge: b };
 }
 export const bridgeSends = () => !!(ctx.bridges || []).some((b) => !b.revoked && !b.paused && b.send_enabled);
+// The chats a Bridge was told to read (Settings > Chat connection > "Chats it reads", pack 24). The Bridge's own copy is
+// bridges.listen (bridge_control 'listen'), which the app cannot read back; the hotel's record keeps what was saved, so
+// it survives a reload: { id: 'reads:<bridge id>', kind: 'group', reads: true, bridge, groups: [{ jid, label }], staff,
+// at, by }. kind 'group' on purpose: the monitor never treats it as a chat link (core/monitor.js), and staffGroup() and
+// the database look only at id 'staff-group'. (Kept here, not in core/, so the server's engine bundle is unchanged.)
+export const READS = 'reads:';
+export const chatsRead = (s, bridgeId = null) => (s.connections || []).filter((c) => c.kind === 'group' && c.reads && String(c.id).startsWith(READS) && (!bridgeId || c.bridge === bridgeId));
+// What the Bridge last reported it reads (its heartbeat; it reports the list it got at the heartbeat before).
+export const toldBy = (b) => (b.state?.reading ? { groups: Array.isArray(b.state.reading.groups) ? b.state.reading.groups : [], staff: Number(b.state.reading.staff) || 0 } : null);
+// The chats chosen for a Bridge (pack 24): the hotel's record of the last Save chats (it survives a reload), else what
+// the Bridge itself reports. Before pack 24 only the Bridge's report was shown, so a reload before the Bridge's next two
+// heartbeats (or a Bridge that does not report it) showed "Nothing chosen yet" although the choice had been saved.
+export function chosenChats(b) {
+  const rec = chatsRead(ctx.S || {}, b.bridge_id)[0] || null;
+  if (rec) return { rec, groups: (rec.groups || []).map((g) => g.jid), staff: Number(rec.staff) || 0 };
+  const told = toldBy(b);
+  return told ? { rec: null, groups: told.groups, staff: told.staff } : null;
+}
+export const bridgeReads = (b) => chosenChats(b)?.groups || [];
+// Will approving a message put it in a Bridge's queue? Only with a live Bridge that sends and, for a group, reads that
+// group (the database's trigger checks the same; the Bridge checks its own allow-list again).
+export const willQueue = (to) => !!to && (ctx.bridges || []).some((b) => !b.revoked && !b.paused && b.send_enabled && (!/@g\.us$/.test(to) || bridgeReads(b).includes(to)));
+
 
 // One sheet at a time. On a phone it rises from the bottom; on a wide screen it is a panel on the right.
 // Each open sheet adds one history entry, so the phone's Back button (or the browser's) closes the sheet instead of

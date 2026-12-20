@@ -3,39 +3,40 @@
 // Signed out it runs the clearly labelled DEMO hotel kept in this browser (on the demo clock). Signed in it runs the
 // person's own hotel from its database (js/data.js), on the real clock in the hotel's time zone, with what their role
 // allows (core/access.js).
-import * as data from './data.js?v=23';
-import { icon, logoMark } from './icons.js?v=23';
+import * as data from './data.js?v=24';
+import { icon, logoMark } from './icons.js?v=24';
 import {
   ctx, esc, $, ago, hhmm, dayTime, me, may, mayWork, managesHotel, isPerson, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
   thumb, photoOf, hydratePhotos, emptyState, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate, bridgeStatus, bridgeSends,
-  isHeld, WAIT_WORDS, prioChip, testChip, sourceWords,
-} from './shell.js?v=23';
-import { messageCard, draftsWaiting, approve as approveMsg, reject as rejectMsg, retry as retryMsg, postJob, copyBody, postLine, forTextarea, fromTextarea, quietNow, quietWords } from './messages.js?v=23';
-import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=23';
-import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=23';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=23';
-import { loadPlan, planBanner, planReturn } from './plan.js?v=23';
+  isHeld, WAIT_WORDS, prioChip, testChip, sourceWords, willQueue,
+} from './shell.js?v=24';
+import { messageCard, draftsWaiting, approve as approveMsg, reject as rejectMsg, retry as retryMsg, postJob, copyBody, postLine, forTextarea, fromTextarea, quietNow, quietWords } from './messages.js?v=24';
+import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=24';
+import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=24';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=24';
+import { loadPlan, planBanner, planReturn } from './plan.js?v=24';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention,
   setWaiting, endWaiting, WAIT_REASONS, locationHistory, openAttention, ticketById, archiveTicket,
   claimedBy, POST_KINDS, staffGroup, chatLangs,
-} from '../core/conversation.js?v=23';
-import { assignModeFor } from '../core/policy.js?v=23';
-import { postBody } from '../core/claimtext.js?v=23';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=23';
-import { draftFromManager, confirmDraft } from '../core/create.js?v=23';
-import { prepareHandover } from '../core/handover.js?v=23';
-import { handSendLinks } from '../core/channels.js?v=23';
-import { createDraft, approve } from '../core/outbox.js?v=23';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=23';
-import { locationLabel, extractLocation } from '../core/locations.js?v=23';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=23';
-import { authStorage } from './session.js?v=23';
-import { readPhoto, photoBlob } from './photo.js?v=23';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=23';
+} from '../core/conversation.js?v=24';
+import { assignModeFor } from '../core/policy.js?v=24';
+import { postBody } from '../core/claimtext.js?v=24';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=24';
+import { draftFromManager, confirmDraft, suggestDepartment } from '../core/create.js?v=24';
+import { prepareHandover } from '../core/handover.js?v=24';
+import { handSendLinks } from '../core/channels.js?v=24';
+import { createDraft, approve } from '../core/outbox.js?v=24';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=24';
+import { locationLabel, extractLocation } from '../core/locations.js?v=24';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=24';
+import { authStorage } from './session.js?v=24';
+import { readPhoto, photoBlob } from './photo.js?v=24';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto, READ_TIMEOUT } from './hotel.js?v=24';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+window.__turndownUp = true; // js/boot.js: the app's code has loaded (no "slow" note on the first screen)
 
 const view = $('#view');
 const ui = ctx.ui;
@@ -288,7 +289,10 @@ function ticketPanel(t) {
   const drafts = s.outbox.filter((m) => m.ticketId === t.id);
   const doer = claimedBy(t);
   const offered = !doer && ACTIVE(t) && t.assignee && t.claim?.staffId === t.assignee && ['handoff', 'swap'].includes(t.claim.via) ? t.claim : null;
-  const mayPost = work0(t) && managesHotel() && ACTIVE(t) && !t.assignee && !t.waiting && !s.outbox.some((m) => m.ticketId === t.id && POST_KINDS.has(m.kind) && m.state === 'draft');
+  // Post to the staff chat (pack 24): every open job nobody has yet that has no post waiting for approval. With a staff
+  // group it makes the draft (Approve & queue / Reject under "Messages about it"); without one, a line that goes to
+  // Settings > Chat connection. (Assigned jobs keep the approved sheet: their person was told, or is told, directly.)
+  const mayPost = work0(t) && managesHotel() && ACTIVE(t) && !t.assignee && !doer && !t.waiting && !s.outbox.some((m) => m.ticketId === t.id && POST_KINDS.has(m.kind) && m.state === 'draft');
   const att = openAttention(s).filter((a) => a.ticketId === t.id);
   const editing = ui.editing === t.id;
   const staffOpts = s.staff.filter((x) => x.department !== 'management' && !x.archivedAt).map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(DEPARTMENTS[x.department].label)}</option>`).join('');
@@ -339,7 +343,7 @@ function ticketPanel(t) {
       <button class="btn small ghost" data-act="reassign-toggle" data-id="${t.id}" ${ACTIVE(t) ? '' : 'disabled'}>${t.assignee ? 'Reassign' : 'Assign'}</button>
       ${waitBtn}${third}
     </div>${waitForm}${doneForm}` : `<p class="muted small">${me().role === 'viewer' ? 'View only: you can see this job but not change it.' : 'This job belongs to another department: you can see it but not change it.'}</p>`}
-    ${mayPost ? `<button type="button" class="btn small ghost tp-post" data-act="post-claim" data-id="${t.id}">${icon('chat')} Post On it to the staff chat</button>` : ''}
+    ${mayPost ? (staffGroup(s) ? `<div class="row" style="margin:10px 0 0"><button type="button" class="btn small tp-post" data-act="post-claim" data-id="${t.id}">${icon('chat')} Post to the staff chat</button></div>` : noGroupLine()) : ''}
     ${work && !editing && t.state !== 'cancelled' ? `<button type="button" class="linkbtn small tp-fix" data-act="edit" data-id="${t.id}">Correct details${ACTIVE(t) ? ' or cancel' : ''}</button>` : ''}
     ${work && t.state === 'cancelled' && managesHotel() && ui.removeAsk !== t.id ? `<button type="button" class="linkbtn small tp-fix" data-act="remove-ask" data-id="${t.id}">Remove ticket…</button>` : ''}
     ${t.archivedAt ? `<p class="note info small" data-removed>${icon('undo')} Removed from lists ${esc(dayTime(t.archivedAt))}${t.archivedBy ? ' by ' + esc(actorName(t.archivedBy)) : ''}. History kept: the timeline below, the activity log and the export still have it.</p>` : ''}
@@ -663,7 +667,20 @@ function viewHandover() {
 }
 
 // ---------------------------------------------------------------- NEW TICKET (and Import, as a small link inside it)
-function freshNt(loc = '') { return { what: '', loc, who: '', due: '', prio: 'normal', photo: null, msg: '', edited: false, touched: {}, result: null }; }
+function freshNt(loc = '') { return { what: '', loc, who: '', dept: '', due: '', prio: 'normal', photo: null, msg: '', edited: false, touched: {}, result: null }; }
+// New ticket's Department (pack 24): suggested from the words (or the chosen person's team) until the manager picks one.
+const NT_DEPTS = ['housekeeping', 'maintenance', 'front_desk', 'kitchen'];
+function ntAutoDept(n) {
+  const s = S();
+  const p = s.staff.find((x) => x.id === n.who);
+  if (p && NT_DEPTS.includes(p.department)) return { dept: p.department, why: `${first(p.name)}'s team` };
+  if (!n.what.trim()) return { dept: '', why: '' };
+  const [kind, id] = (n.loc || ':').split(':');
+  const d = suggestDepartment(s, `${n.what} ${n.loc ? locationLabel({ kind, id }, s.areas) : ''}`, n.loc ? { kind, id } : null);
+  return NT_DEPTS.includes(d) ? { dept: d, why: 'suggested from the words' } : { dept: '', why: '' };
+}
+// Does a Bridge that sends read this group? (Then an approved post is queued for it; the database checks the same.)
+const groupQueues = (g) => !!g && willQueue(g.jid);
 // The first visit shows the example from the design (Marco, the AC in room 12, today by 4pm); change any of it.
 // (Demo only: a real hotel's form starts empty.)
 function exampleNt() {
@@ -721,6 +738,30 @@ function ntSmartFill(n) {
     if (pick) n.who = pick;
   }
 }
+// No staff group chosen: one line and a way to Settings > Chat connection (New ticket, the ticket sheet, the result).
+const noGroupLine = () => `<p class="note info small no-group" data-no-group style="margin:10px 0 0">${icon('chat')} <span>No staff group is chosen, so Nudge cannot post jobs to the staff chat. <button type="button" class="linkbtn" data-act="set-open" data-k="chat">Choose the staff group</button></span></p>`;
+// What really happened after New ticket (pack 24): one account that is true in each case. Nothing is "posted" until
+// the Bridge sent it; approving only queues it (or, with sending off, leaves it for the manager to send by hand).
+function ntOutcome(t, d, r) {
+  const s = S();
+  const head = `<b>${esc(where(t))} · ${esc(taskOf(t))}</b>${t.department ? ` (${esc(DEPARTMENTS[t.department]?.label || t.department)})` : ''}`;
+  const who = t.assignee ? `assigned to ${esc(actorName(t.assignee))}` : 'not assigned yet';
+  const p = (x) => `<p class="small" style="margin:0 0 8px" data-outcome>${x}</p>`;
+  const post = d && POST_KINDS.has(d.kind);
+  if (!d) {
+    if (r.post && !staffGroup(s)) return p(`${head}, ${who}. No staff group is chosen, so no post was made. Nobody was told.`) + (real() ? noGroupLine() : '');
+    return p(`${head}, ${who}. Saved without a message. Nobody was told.${!t.assignee && staffGroup(s) ? ' You can post it to the staff chat from the ticket.' : ''}`);
+  }
+  if (d.state === 'draft') return p(`${head}, ${who}. ${post ? `The post to ${esc(d.toName || 'the staff chat')} waits for your approval: Approve &amp; queue or Reject it here or on the ticket.` : 'The message waits for your approval.'} Nothing has been sent.`) + messageCard(d);
+  if (d.state === 'rejected') return p(`${head}, ${who}. The ${post ? 'post' : 'message'} was rejected: nothing was sent.`) + messageCard(d);
+  const queued = post ? !s.demo && groupQueues(staffGroup(s)) && !!d.to : !!r.queued;
+  if (post) {
+    return p(`${head}, not assigned yet: the first to tap On it takes it. ${queued ? 'The post is approved and queued for the hotel\'s Bridge. It shows Sent once the Bridge posted it.' : `The post is approved but not sent: ${s.demo ? 'the demo hotel never sends messages.' : 'post it in the group yourself (below).'}`}`) + messageCard(d);
+  }
+  if (queued) return p(`${head}, ${who}. The message is approved and queued for the hotel's Bridge, which sends it from the hotel's WhatsApp. It shows Sent once the Bridge sent it.`) + messageCard(d);
+  return p(`${head}, ${who}. Message approved. <b>Nothing has been sent</b>: ${s.demo ? 'the demo hotel never sends messages' : 'Turndown sends nothing by itself here (no Bridge with sending switched on)'}. Send it yourself from your phone:`)
+    + (d.to ? `<div class="row">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : `<p class="small muted" style="margin:0">${esc(actorName(t.assignee))} has no WhatsApp number in Settings: copy the message instead.</p>`);
+}
 const notForYou = (what) => `<a class="back" href="#board">${icon('back')} Back to board</a><div class="page-h"><div><h1>${esc(what)}</h1><p>${me().role === 'viewer' ? 'You have view-only access to this hotel: you can see the board but not change it.' : 'Importing is for the hotel\'s owner or a manager.'}</p></div></div>`;
 function viewNew(sub) {
   if (sub === 'import') return managesHotel() ? viewImport() : notForYou('Import');
@@ -733,9 +774,14 @@ function viewNew(sub) {
   // First to tap On it (the hotel's default): a new job is posted to the staff chat unless a person is chosen.
   if (!n.touched.who && !n.example && !n.who && assignModeFor(s.policy, null) === 'first_tap') n.who = CHAT;
   if (!n.edited) n.msg = ntMessage(n);
+  const auto = ntAutoDept(n);
+  if (!n.touched.dept) n.dept = auto.dept;
   const p = s.staff.find((x) => x.id === n.who);
   const toChat = n.who === CHAT;
   const group = staffGroup(s);
+  // The main button says what it does (pack 24): "Approve & queue" only when approving puts it in a Bridge's queue (the
+  // demo shows the real flow, labelled); otherwise "by hand". Nothing is "posted" until the Bridge sent it.
+  const queues = s.demo ? toChat && !!group : toChat ? groupQueues(group) : bridgeSends();
   const quietAsk = n.quietAsk && (toChat || p);
   const rooms = s.rooms.map((r) => `<option value="room:${r.number}" ${n.loc === 'room:' + r.number ? 'selected' : ''}>Room ${r.number}</option>`).join('');
   const areas = s.areas.map((a) => `<option value="area:${a.id}" ${n.loc === 'area:' + a.id ? 'selected' : ''}>${esc(a.label)}</option>`).join('');
@@ -746,8 +792,7 @@ function viewNew(sub) {
     const t = made;
     const d = n.result.draftId ? s.outbox.find((x) => x.id === n.result.draftId) : null;
     result = `<div class="card ok-card fade-in" id="nt-result" style="margin-bottom:18px"><div class="label">${icon('check')} Ticket ${ticketNo(t)} created</div>
-      <p style="margin:0 0 6px"><b>${esc(where(t))} · ${esc(taskOf(t))}</b>, ${t.assignee ? 'assigned to ' + esc(actorName(t.assignee)) : n.result.post ? 'posted for the first to tap On it' : 'not assigned yet'}.</p>
-      ${d && n.result.post ? (d.state === 'draft' ? `<p class="small" style="margin:0 0 8px">The post to the staff chat <b>waits for your approval</b> on the ticket${ui.linkFailed?.id === d.id ? ' (its On it link could not be made yet)' : ''}.</p>` : messageCard(d)) : d ? (n.result.queued ? `<p class="small" style="margin:0 0 8px">Message approved and handed to the hotel's Bridge, which sends it from the hotel's WhatsApp. It shows as <b>Sent</b> on the ticket only once the Bridge reports it sent.</p>` : `<p class="small" style="margin:0 0 8px">Message approved. <b>Nothing has been sent</b>: ${s.demo ? 'the demo hotel never sends messages' : 'Turndown sends nothing by itself here (no Bridge with sending switched on)'}. Send it yourself from your phone:</p>${d.to ? `<div class="row">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : `<p class="small muted" style="margin:0">${esc(actorName(t.assignee))} has no WhatsApp number in Settings: copy the message instead.</p>`}`) : '<p class="small" style="margin:0">Saved without a message. Nobody was told.</p>'}
+      ${ntOutcome(t, d, n.result)}
       <div class="row" style="margin-top:10px"><button class="btn small" data-act="nt-open" data-id="${t.id}">Open on the board</button><button class="btn small ghost" data-act="nt-another">New ticket</button></div></div>`;
   }
   return `<a class="back" href="#board">${icon('back')} Back to board</a>
@@ -760,6 +805,7 @@ function viewNew(sub) {
           <label>Room<select id="nt-loc"><option value="">Choose…</option><optgroup label="Rooms">${rooms}</optgroup><optgroup label="Common areas">${areas}</optgroup></select></label>
           <label>Assign to<select id="nt-who"><option value="${CHAT}" ${toChat ? 'selected' : ''}>First to tap On it (post to the staff chat)</option><option value="" ${!n.who ? 'selected' : ''}>Nobody yet</option>${people}</select></label>
         </div>
+        <div class="field"><label for="nt-dept">Department</label><select id="nt-dept">${['', ...NT_DEPTS].filter((k) => !k || may('manage', k)).map((k) => `<option value="${k}" ${n.dept === k ? 'selected' : ''}>${k ? esc(DEPARTMENTS[k].label) : 'Not sure yet'}</option>`).join('')}</select>${!n.touched.dept && n.dept && auto.why ? `<small class="muted" id="nt-dept-why">${esc(auto.why[0].toUpperCase() + auto.why.slice(1))}: change it if it is wrong.</small>` : ''}</div>
         <div class="form-grid field">
           <label>Due<input type="datetime-local" id="nt-due" value="${esc(n.due)}"></label>
           <div><label id="prio-l">Priority</label><div class="prio" role="radiogroup" aria-labelledby="prio-l">
@@ -771,21 +817,22 @@ function viewNew(sub) {
       <div class="card assist">
         <h2>${icon('spark')} Nudge message assist</h2>
         <span class="label" style="margin:12px 0 0">Recipient</span>
-        <div class="recipient">${toChat ? `<span class="avatar" style="background:var(--forest);width:30px;height:30px" aria-hidden="true">${icon('users')}</span><span><b>${esc(group?.label || 'Staff chat')}</b><br><small class="muted">${group ? 'WhatsApp group · whoever taps On it first is doing it' : 'No staff group chosen yet (Settings, Chat connection): you post it yourself'}</small></span>` : p ? `${avatar(p.id, 30)}<span><b>${esc(p.name)}</b><br><small class="muted">${esc(DEPARTMENTS[p.department].label)} · WhatsApp</small></span>` : '<span class="muted">Choose who to assign, and Nudge writes to them.</span>'}</div>
+        <div class="recipient">${toChat ? `<span class="avatar" style="background:var(--forest);width:30px;height:30px" aria-hidden="true">${icon('users')}</span><span><b>${esc(group?.label || 'Staff chat')}</b><br><small class="muted">${group ? `WhatsApp group <span class="break">${esc(group.jid)}</span> · whoever taps On it first is doing it` : 'No staff group chosen yet: you would post it yourself'}</small></span>` : p ? `${avatar(p.id, 30)}<span><b>${esc(p.name)}</b><br><small class="muted">${esc(DEPARTMENTS[p.department].label)} · WhatsApp</small></span>` : '<span class="muted">Choose who to assign, and Nudge writes to them.</span>'}</div>
         ${toChat || p ? `<label for="nt-msg" style="margin-top:14px">Draft message, nothing is sent until you approve it</label>
         <textarea id="nt-msg" rows="${toChat ? 8 : 5}" placeholder="Nudge drafts this once you say what needs doing.">${esc(n.msg)}</textarea>
         <small class="muted">A draft only. You approve these exact words with the button below; Save ticket sends nothing. Edit them as you like.${toChat ? ' [On it link] is where the link goes: it is made when you approve.' : ''}</small>` : `<p class="muted small" id="nt-nodraft" style="margin:14px 0 0">No draft message. Choose who to assign and Nudge drafts one for you to approve. Save ticket sends nothing either way.</p>`}
+        ${toChat && !group && real() ? noGroupLine() : ''}
         ${quietAsk ? `<p class="note warn small quiet-note" style="margin:10px 0 0">${icon('clock')} Quiet hours (${esc(quietWords())}): approve anyway? Tap the button again; the override is recorded.</p>` : ''}
         <div class="next-box"><b>What happens next</b><ol>
-          ${toChat ? `<li>${bridgeSends() ? 'Once approved, the hotel\'s Bridge posts it in the staff chat with its On it link.' : 'Once approved, you post it in the staff chat yourself with one tap; it carries its On it link.'}</li>
+          ${toChat ? `<li>${queues ? `Once approved, it is queued for the hotel's Bridge, which posts it in ${esc(group.label)} with its On it link. It shows Sent only once the Bridge sent it.` : 'Once approved, you post it in the staff chat yourself with one tap; it carries its On it link.'}</li>
           <li>Whoever taps the green On it first is doing it: the board shows their name at once. They can hand it off from the same link.</li>
           <li>Nobody after ${esc(String(s.policy.assignment?.remindMinutes || 5))} minutes? Nudge drafts a reminder, then asks you.</li></ol>` : `${bridgeSends() ? `<li>Once approved, the hotel's Bridge sends it to ${p ? esc(first(p.name)) : 'them'} from the hotel's WhatsApp.</li>` : `<li>Once approved, you send it to ${p ? esc(first(p.name)) : 'them'} yourself with one tap (WhatsApp or SMS on your phone).</li>`}
           <li>Nudge reads ${p ? 'the' : 'their'} reply in the staff chat and records the update on the ticket.</li>
           <li>Anything unclear is flagged for your review.</li></ol>`}
           <p class="muted small" style="margin:8px 0 0">${icon('alert')} ${s.demo ? 'Demo hotel: nothing leaves this device.' : bridgeSends() ? 'Shown as Sent only once the Bridge reports it sent.' : 'Turndown sends nothing by itself until a Bridge with sending switched on is connected (Settings, Chat connection).'}</p></div>
         <div class="nt-acts">
-          <button class="btn ghost two-line" type="button" data-act="nt-save">Save ticket<span class="sub">Create the ticket now, no message</span></button>
-          <button class="btn two-line" type="button" data-act="nt-send">${toChat ? (bridgeSends() ? 'Approve &amp; post<span class="sub">Create the ticket; the Bridge posts it with an On it link</span>' : 'Approve &amp; post<span class="sub">Create the ticket and approve the post; you post it</span>') : bridgeSends() ? 'Approve &amp; queue<span class="sub">Create the ticket; the Bridge sends this message</span>' : 'Approve, send by hand<span class="sub">Create the ticket and approve this message; you send it</span>'}</button>
+          <button class="btn ghost two-line" type="button" data-act="nt-save">Save ticket<span class="sub">${toChat && group ? 'Create the ticket; the post waits for your approval' : 'Create the ticket now, no message'}</span></button>
+          <button class="btn two-line" type="button" data-act="nt-send">${toChat ? (queues ? `Approve &amp; queue<span class="sub">${s.demo ? 'Demo: create the ticket and approve the post; nothing is sent' : 'Create the ticket; the post is queued for the Bridge'}</span>` : 'Approve, post by hand<span class="sub">Create the ticket and approve the post; you post it</span>') : queues ? 'Approve &amp; queue<span class="sub">Create the ticket; the message is queued for the Bridge</span>' : 'Approve, send by hand<span class="sub">Create the ticket and approve this message; you send it</span>'}</button>
         </div>
       </div>
     </div>`;
@@ -935,8 +982,8 @@ document.addEventListener('change', (e) => {
   }
   if (el.id === 'ho-date') { ui.hoDate = el.value || null; ui.hoText = null; return render(); }
   if (el.id === 'ho-shift') { ui.shift = el.value; ui.hoText = null; return render(); }
-  if (ui.nt && ['nt-loc', 'nt-who', 'nt-due'].includes(el.id)) {
-    const k = { 'nt-loc': 'loc', 'nt-who': 'who', 'nt-due': 'due' }[el.id];
+  if (ui.nt && ['nt-loc', 'nt-who', 'nt-due', 'nt-dept'].includes(el.id)) {
+    const k = { 'nt-loc': 'loc', 'nt-who': 'who', 'nt-due': 'due', 'nt-dept': 'dept' }[el.id];
     ui.nt[k] = el.value; ui.nt.touched[k] = true;
     return render();
   }
@@ -968,10 +1015,14 @@ async function createFromNew(withMessage) {
   const location = { kind, id };
   const person = toChat ? null : s.staff.find((x) => x.id === n.who) || null;
   const guess = draftFromManager(s, `${what} ${locationLabel(location, s.areas)}`, new Date());
-  const department = person?.department || guess.department || (me().role === 'supervisor' && me().departments.length === 1 ? me().departments[0] : null);
+  // Department (pack 24): what the form shows (picked, or suggested from the words / the person's team) is what is saved.
+  const department = (n.touched.dept ? n.dept || null : n.dept || person?.department || guess.department || null) || (me().role === 'supervisor' && me().departments.length === 1 ? me().departments[0] : null);
   if (!may('manage', department || '')) { toast(`You manage ${me().departments.map((d) => DEPARTMENTS[d]?.label || d).join(', ')} jobs only: choose a person from your team.`); $('#nt-who')?.focus(); return; }
   const by = me().id;
-  const opts = { message: toChat ? (n.edited ? fromTextarea(n.msg) : null) : n.msg, priority: n.prio === 'urgent' ? 'urgent' : 'normal', deadline: fromLocalInput(n.due), task: what, withMessage, post: toChat, quiet };
+  // First to tap On it with a staff group chosen: the post is always made, as a draft. Save ticket leaves it waiting for
+  // approval (Approve & queue / Reject on the ticket); the main button approves it at once (below).
+  const postDraft = toChat && (withMessage || !!staffGroup(s));
+  const opts = { message: toChat ? (n.edited ? fromTextarea(n.msg) : null) : n.msg, priority: n.prio === 'urgent' ? 'urgent' : 'normal', deadline: fromLocalInput(n.due), task: what, withMessage: withMessage || postDraft, post: toChat, quiet };
   let photo = n.photo;
   creating = true;
   try {
@@ -1300,14 +1351,22 @@ ctx.startFirstRun = () => {
     onSignOut: signOutToDemo,
   });
 };
+// Opening a hotel never sits on a spinner for ever (pack 24): after SLOW_MS the notice says it is slow and offers a
+// reload; every read gives up after READ_TIMEOUT (js/hotel.js), and then "Try again" is offered.
+const SLOW_MS = 8000;
+function slowWatch(what) {
+  const t = setTimeout(() => mountNotice({ title: 'Still opening your hotel…', text: `${what} is taking longer than usual: a slow connection, or the server is busy. Turndown keeps trying for a little longer, then lets you try again.`, logo: logoMark, actions: [{ label: 'Reload the page', run: () => location.reload() }] }), SLOW_MS);
+  return () => clearTimeout(t);
+}
 function failed(e, retry) {
   if (e.kind === 'signin') return askToSignIn(e);
-  mountNotice({ title: 'Your hotel could not be opened', text: e.kind === 'network' ? errorWords(e) : `The server answered: ${e.message}`, logo: logoMark, actions: [
+  mountNotice({ title: e.code === 'timeout' ? 'Your hotel is slow to open' : 'Your hotel could not be opened', text: e.kind === 'network' ? (e.code === 'timeout' ? 'Turndown took too long to answer. Check the connection and try again: nothing was changed.' : errorWords(e)) : `The server answered: ${e.message}`, logo: logoMark, actions: [
     { label: 'Try again', run: retry },
     { label: 'Look at the demo hotel meanwhile', run: showDemoForSignedIn }] });
 }
 async function openHotel(h) {
   mountNotice({ title: 'Opening your hotel…', text: `Loading ${h.name}.`, logo: logoMark });
+  const done = slowWatch(`Loading ${h.name}`);
   try {
     ctx.hotel = h;
     setZone(h.tz);
@@ -1319,17 +1378,19 @@ async function openHotel(h) {
     onRoute();
     refreshBridges();
     loadPlan({ force: true }); // owners and managers only (js/plan.js); the board never waits for it
-  } catch (e) { failed(e, () => openHotel(h)); }
+  } catch (e) { done(); failed(e, () => openHotel(h)); } finally { done(); }
 }
 async function openSignedIn() {
   mountNotice({ title: 'Opening your hotel…', text: 'Checking your hotel record.', logo: logoMark });
+  let done = slowWatch('Checking your hotel record');
   try {
     const deps = await hotelDeps();
-    try { await rpc('accept_invites', {}, deps); } catch (e) { if (e.kind === 'signin' || e.kind === 'network') throw e; }
+    try { await rpc('accept_invites', {}, deps, { timeout: READ_TIMEOUT }); } catch (e) { if (e.kind === 'signin' || e.kind === 'network') throw e; }
     const h = await myHotel(deps);
+    done(); done = () => {};
     if (h) return openHotel(h);
     ctx.startFirstRun();
-  } catch (e) { failed(e, openSignedIn); }
+  } catch (e) { done(); failed(e, openSignedIn); }
 }
 
 // The hotel's Bridges (heartbeat, sending switch) and which approved messages wait in the Bridge's queue. Only
@@ -1339,7 +1400,7 @@ async function refreshBridges() {
   const pid = S().hotelId;
   try {
     const deps = await hotelDeps();
-    const list = await rpc('network_bridges', {}, deps);
+    const list = await rpc('network_bridges', {}, deps, { timeout: READ_TIMEOUT });
     ctx.bridges = (list || []).filter((b) => b.property_id === pid && b.name !== 'report-link');
     try {
       // What the Bridge's queue says about each approved message: queued / leased / sent / failed (with its reason).

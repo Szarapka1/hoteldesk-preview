@@ -2,14 +2,14 @@
 // department, the deadline, the priority and who should do it, and writes the exact message it would send.
 // Nothing is created until the manager approves, and nothing is ever sent by Turndown: an approved message
 // gets hand-send links (the manager taps WhatsApp or SMS and sends it from their own phone).
-import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=23';
-import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js?v=23';
-import { parseDeadline } from './deadline.js?v=23';
-import { isSafetyCritical, assignModeFor } from './policy.js?v=23';
-import { pickNear, pickRoundRobin, ticketById, staffById, takeTicketNo, markRecurring, draftPost } from './conversation.js?v=23';
-import { createTicket, transition, ACTIVE_STATES } from './tickets.js?v=23';
-import { createDraft, approve } from './outbox.js?v=23';
-import { wall } from './tz.js?v=23';
+import { parseMessage, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=24';
+import { extractLocation, locationLabel, departmentFor, sameLocation, DEPARTMENTS } from './locations.js?v=24';
+import { parseDeadline } from './deadline.js?v=24';
+import { isSafetyCritical, assignModeFor } from './policy.js?v=24';
+import { pickNear, pickRoundRobin, ticketById, staffById, takeTicketNo, markRecurring, draftPost } from './conversation.js?v=24';
+import { createTicket, transition, ACTIVE_STATES } from './tickets.js?v=24';
+import { createDraft, approve } from './outbox.js?v=24';
+import { wall } from './tz.js?v=24';
 
 const iso = (d) => new Date(d).toISOString();
 const hhmm = (d, tz) => { const w = wall(d, tz); return String(w.h).padStart(2, '0') + ':' + String(w.mi).padStart(2, '0'); };
@@ -108,6 +108,25 @@ export function confirmDraft(s, d, { by, at = new Date(), assignee, message, pri
   if (!who && post && withMessage) draft = draftPost(s, ticketById(s, t.id), { at, kind: 'claim_post', by, force: true, body: message || null });
   if (t.room) markRecurring(s, t.id, at);
   return { ticket: ticketById(s, t.id), draft };
+}
+
+// New ticket's Department field (pack 24): suggested from the words, changeable. A fault (the parser's maintenance
+// categories) is Maintenance (a key card is the front desk's, unless the lock or reader is named); then words that belong to the front desk or the kitchen; then what the parser says
+// (housekeeping for linen, cleaning, amenities, guest requests); null = "Not sure yet".
+const KEY_WORDS = /\b(key ?cards?|room keys?)\b/i; // a key card that does not open: re-coded at the front desk
+const FRONT_DESK_WORDS = /\b(check[- ]?(in|out)|late check|early check|reservations?|bookings?|invoices?|bills?|receipts?|luggage|bags|suitcases?|taxi|cab|shuttle|wake[- ]?up calls?|parking|concierge|lost and found)\b/i;
+const KITCHEN_WORDS = /\b(kitchen|breakfast|lunch|dinner|room service|menu|food|meals?|chef|cook|trays?|dishes|cutlery|restaurant order)\b/i;
+export function suggestDepartment(s, text, location = null) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const parsed = parseMessage(raw);
+  const category = parsed.category === 'room_status' ? 'other' : parsed.category;
+  if (KEY_WORDS.test(raw) && !/\b(lock|reader|door|battery)\b/i.test(raw)) return 'front_desk';
+  if (MAINTENANCE_CATEGORIES.has(category)) return 'maintenance';
+  if (FRONT_DESK_WORDS.test(raw)) return 'front_desk';
+  if (KITCHEN_WORDS.test(raw) || (location?.kind === 'area' && location.id === 'kitchen')) return 'kitchen';
+  const loc = location || extractLocation(raw, { rooms: s?.rooms?.length ? s.rooms : null, areas: s?.areas });
+  return departmentFor({ ...parsed, category }, loc) || null;
 }
 
 export { DEPARTMENTS };

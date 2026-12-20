@@ -8,10 +8,10 @@
 //   A light poll (every 20 s while the page is visible) reloads when hotel_state.rev moves, and, for an owner or
 //   manager, reads the WhatsApp / report-link inbox into the record with the same code as the process-inbox Edge
 //   Function (core/inbox.js).
-import * as demo from './store.js?v=23';
-import { rpc, select, signedPhotoUrl } from './hotel.js?v=23';
-import { fromServer, snapshot, diff, isStale } from '../core/sync.js?v=23';
-import { processHotel } from '../core/inbox.js?v=23';
+import * as demo from './store.js?v=24';
+import { rpc, select, signedPhotoUrl, READ_TIMEOUT } from './hotel.js?v=24';
+import { fromServer, snapshot, diff, isStale } from '../core/sync.js?v=24';
+import { processHotel } from '../core/inbox.js?v=24';
 
 const subs = new Set();
 const emit = (s) => { for (const fn of subs) fn(s); };
@@ -87,7 +87,9 @@ class HotelStore {
     else if (this.inbox.state === 'off') this.inbox.state = 'read';
     emit(s);
   }
-  async reload() { this.adopt(fromServer(await rpc('load_hotel', { pid: this.pid }, this.deps))); return this.S; }
+  // Reads never wait for ever (pack 24): load_hotel and the polls give up after READ_TIMEOUT (a 'network' error), so the
+  // save queue is never held behind a hung read. Writes (apply_changes) have no timeout.
+  async reload() { this.adopt(fromServer(await rpc('load_hotel', { pid: this.pid }, this.deps, { timeout: READ_TIMEOUT }))); return this.S; }
   run(job) { const p = this.queue.then(job, job); this.queue = p.catch(() => {}); return p; }
 
   act(label, fn) {
@@ -145,7 +147,7 @@ class HotelStore {
       if (this.pending.length) return this.save(); // retry what is waiting (no connection before)
       try {
         if (this.inbox.state !== 'off') await this.readInbox();
-        const row = (await select(`hotel_state?select=rev&property_id=eq.${this.pid}`, this.deps))?.[0];
+        const row = (await select(`hotel_state?select=rev&property_id=eq.${this.pid}`, this.deps, { timeout: READ_TIMEOUT }))?.[0];
         if (row && Number(row.rev) !== this.S.rev) await this.reload();
         if (this.offline) { this.offline = false; this.notify('back', 'Connection back.'); }
       } catch (e) {
@@ -157,12 +159,12 @@ class HotelStore {
   // Read what the Bridge and the report link left in the inbox, and run the scheduled checks once a minute.
   async readInbox() {
     const reading = this.inbox.state === 'read';
-    const waiting = reading ? await select(`bridge_inbox?select=id&property_id=eq.${this.pid}&processed=is.false&limit=1`, this.deps) : [];
+    const waiting = reading ? await select(`bridge_inbox?select=id&property_id=eq.${this.pid}&processed=is.false&limit=1`, this.deps, { timeout: READ_TIMEOUT }) : [];
     if (!waiting?.length && Date.now() - this.lastChecks < 60000) return;
     try {
       const r = await processHotel({
-        load: () => rpc('load_hotel', { pid: this.pid }, this.deps),
-        pending: () => (reading ? select(`bridge_inbox?select=id,chat,chat_name,sender,body,media,sent_at,received_at&property_id=eq.${this.pid}&processed=is.false&order=id.asc&limit=100`, this.deps) : []),
+        load: () => rpc('load_hotel', { pid: this.pid }, this.deps, { timeout: READ_TIMEOUT }),
+        pending: () => (reading ? select(`bridge_inbox?select=id,chat,chat_name,sender,body,media,sent_at,received_at&property_id=eq.${this.pid}&processed=is.false&order=id.asc&limit=100`, this.deps, { timeout: READ_TIMEOUT }) : []),
         save: (base_rev, changes, inbox_ids) => (inbox_ids.length ? rpc('apply_inbox', { pid: this.pid, base_rev, changes, inbox_ids }, this.deps) : rpc('apply_changes', { pid: this.pid, base_rev, changes }, this.deps)),
       });
       this.lastChecks = Date.now();

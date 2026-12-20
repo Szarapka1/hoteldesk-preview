@@ -5,15 +5,15 @@
 // A post that offers a job (the On it link) gets its link signed at the moment of approval, by the claim function.
 // Quiet hours (Settings > Nudge rules): a message to staff needs a second tap ("approve anyway") and the override is
 // kept in the message's own log. A message the Bridge could not send is never re-sent by itself: Retry makes a NEW draft.
-import * as data from './data.js?v=23';
-import { icon } from './icons.js?v=23';
-import { ctx, esc, dayTime, hhmm, managesHotel, me, toast, bridgeSends, actorName } from './shell.js?v=23';
-import { request } from './hotel.js?v=23';
-import { approveMessage, rejectMessage, retryMessage, draftPost, ticketById, POST_KINDS, staffGroup, claimedBy } from '../core/conversation.js?v=23';
-import { inQuietHours } from '../core/policy.js?v=23';
-import { CLAIM_SLOT } from '../core/claimtext.js?v=23';
-import { handSendLinks } from '../core/channels.js?v=23';
-import { wall } from '../core/tz.js?v=23';
+import * as data from './data.js?v=24';
+import { icon } from './icons.js?v=24';
+import { ctx, esc, dayTime, hhmm, managesHotel, me, toast, bridgeSends, actorName, willQueue } from './shell.js?v=24';
+import { request } from './hotel.js?v=24';
+import { approveMessage, rejectMessage, retryMessage, draftPost, ticketById, POST_KINDS, staffGroup, claimedBy } from '../core/conversation.js?v=24';
+import { inQuietHours } from '../core/policy.js?v=24';
+import { CLAIM_SLOT } from '../core/claimtext.js?v=24';
+import { handSendLinks } from '../core/channels.js?v=24';
+import { wall } from '../core/tz.js?v=24';
 
 const S = () => ctx.S;
 const real = () => !!ctx.S && !ctx.S.demo;
@@ -52,8 +52,10 @@ function handSend(d) {
   return d.to ? `<small class="muted">Turndown has not sent it. Send it yourself:</small><div class="row" style="margin-top:6px">${handSendLinks({ phone: d.to, body: d.body }).map((l) => `<a class="btn small ghost" href="${esc(l.href)}" target="_blank" rel="noopener">${l.label}</a>`).join('')}</div>` : '<small class="muted">Turndown has not sent it, and there is no number for it: tell them yourself.</small>';
 }
 const whatQueueMeans = (d) => (S().demo ? 'Demo: approving keeps it here. Nothing is ever sent.'
-  : bridgeSends() && d.to ? 'Approved messages go to the hotel\'s Bridge queue; it shows Sent only once the Bridge sent it.'
-  : 'Sending is off for now: once approved you post it yourself, with one tap.');
+  : willQueue(d.to) ? 'Approving puts it in the hotel\'s Bridge queue; it shows Sent only once the Bridge sent it.'
+  : !d.to ? 'No recipient chosen: once approved you send it yourself, with one tap.'
+  : bridgeSends() ? 'The Bridge does not read this chat, so it is not queued: once approved you send it yourself, with one tap.'
+  : 'Sending is off for now: once approved you send it yourself, with one tap.');
 
 // One outgoing message. opts.ticket: also say which job it is about (the board's list).
 export function messageCard(d, { ticket = false } = {}) {
@@ -66,7 +68,9 @@ export function messageCard(d, { ticket = false } = {}) {
   const to = d.toName ? `To ${esc(d.toName)}${isGroup(d) && !/whatsapp/i.test(d.toName) ? ' (WhatsApp group)' : ''}` : '';
   let acts = '';
   if (d.state === 'draft' && may) {
-    acts = `<div class="row msg-acts" style="margin-top:8px"><button class="btn small" type="button" data-act="msg-approve" data-id="${esc(d.id)}" ${asked ? 'data-quiet="1"' : ''}>${icon('check')} ${asked ? 'Approve anyway' : 'Approve &amp; queue'}</button><button class="btn small ghost" type="button" data-act="msg-reject" data-id="${esc(d.id)}">Reject</button></div>`
+    // The word says what approving does (pack 24): queued for a Bridge (the demo shows that flow), or sent by hand.
+    const word = s.demo || willQueue(d.to) ? 'Approve &amp; queue' : isGroup(d) ? 'Approve, post by hand' : 'Approve, send by hand';
+    acts = `<div class="row msg-acts" style="margin-top:8px"><button class="btn small" type="button" data-act="msg-approve" data-id="${esc(d.id)}" ${asked ? 'data-quiet="1"' : ''}>${icon('check')} ${asked ? 'Approve anyway' : word}</button><button class="btn small ghost" type="button" data-act="msg-reject" data-id="${esc(d.id)}">Reject</button></div>`
       + (quiet ? `<p class="note warn small quiet-note" style="margin:8px 0 0">${icon('clock')} Quiet hours (${esc(quietWords())}): ${asked ? 'tap Approve anyway to send it now; the override is recorded.' : 'approve anyway? It needs a second tap.'}</p>` : '')
       + `<small class="muted" style="display:block;margin-top:6px">${esc(whatQueueMeans(d))}</small>`;
   } else if (d.state === 'draft') {
@@ -123,7 +127,7 @@ export async function approve(id, { quiet = false, body = null, withoutLink = fa
     const by = me().id; const at = new Date();
     const m = data.act('approve a message', (st) => approveMessage(st, id, { by, at, body: words, link, quiet }));
     ctx.ui.quietAsk = null; ctx.ui.linkFailed = null;
-    toast(s.demo ? 'Approved (demo: nothing is sent).' : bridgeSends() && m.to ? 'Approved and queued: the hotel\'s Bridge sends it. It shows Sent once it did.' : 'Approved. Sending is off, so post it yourself: the buttons are on the message.', 6000);
+    toast(s.demo ? 'Approved (demo: nothing is sent).' : willQueue(m.to) ? 'Approved and queued: the hotel\'s Bridge sends it. It shows Sent once it did.' : 'Approved, not queued: send it yourself with the buttons on the message.', 6000);
     if (real()) setTimeout(() => ctx.refreshBridges?.(), 1500);
     return m;
   } finally { busy = false; }
@@ -139,14 +143,16 @@ export function retry(id) {
   const d = data.act('retry a message', (st) => retryMessage(st, id, { by, at: new Date() }));
   toast(d ? 'A new draft is ready for your approval. The failed one is not sent again.' : 'Nothing to retry.');
 }
-// "Post On it to the staff chat" on a job nobody has: a draft post (any mode). Without a chosen group it is posted by hand.
+// "Post to the staff chat" on a job nobody is doing yet: a draft post for the chosen staff group (any mode), with
+// Approve & queue / Reject. Without a group nothing is drafted: the ticket shows the way to Settings > Chat connection.
 export function postJob(ticketId) {
   const s = S();
   const t = ticketById(s, ticketId);
   if (!t || claimedBy(t)) return toast('Someone is already on it.');
+  if (!staffGroup(s)) return toast('No staff group is chosen yet: choose it in Settings, Chat connection.');
   const by = me().id;
   const d = data.act('draft a post for the staff chat', (st) => draftPost(st, ticketById(st, ticketId), { at: new Date(), kind: 'claim_post', by, force: true }));
-  toast(staffGroup(s) ? 'Post drafted: approve it below and the On it link is added.' : 'Post drafted. No staff group is chosen yet (Settings, Chat connection): after approving, post it yourself.');
+  toast(`Post drafted for ${staffGroup(s).label}: Approve & queue or Reject it below. Nothing is sent before you approve.`);
   return d;
 }
 export async function copyBody(id) {

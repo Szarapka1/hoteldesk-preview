@@ -340,6 +340,10 @@ textarea.note-box[readonly] { background: #faf5ea; }
 .scard .sum div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .scard .sum div span:first-child { color: var(--muted); }
 .scard .sum div span:last-child { font-weight: 650; text-align: right; }
+/* pack 24: the Bridge card's facts (heartbeat, WhatsApp, sending) were unstyled ("Last heartbeatjust now") */
+[data-bridge] .sum div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 14px; }
+[data-bridge] .sum div span:first-child { color: var(--muted); }
+[data-bridge] .sum div span:last-child { text-align: right; }
 .scard .foot { display: flex; justify-content: flex-end; }
 .chatpanel { background: #e9efdf; border-color: var(--sage-2); }
 .chatpanel h2 { display: flex; gap: 8px; align-items: center; }

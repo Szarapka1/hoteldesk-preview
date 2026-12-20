@@ -7,9 +7,9 @@
 //   claim.html#s=<token>  a swap offered to this person: yes or no.
 //   claim.html#demo=<id>  the demo hotel in this browser (the same rules, from the engine). Nothing reaches anyone.
 // The doer is the phone holding the secret the claim gave it (kept in this browser's localStorage, per job).
-import { logoMark, icon } from './icons.js?v=23';
-import { pageWords, CLAIM_LANGS, langOf, jobLine } from '../core/claimtext.js?v=23';
-import { loadConfig } from './hotel.js?v=23';
+import { logoMark, icon } from './icons.js?v=24';
+import { pageWords, CLAIM_LANGS, langOf, jobLine } from '../core/claimtext.js?v=24';
+import { loadConfig } from './hotel.js?v=24';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,7 +32,7 @@ let token = H.get('t') || H.get('s') || '';
 let state = { v: null, sel: null, busy: false, error: null, done: null, hand: false, shared: null };
 
 let api;
-if (demo) api = await import('./claim-demo.js?v=23').then((m) => (H.get('swap') ? m.demoSwapApi(H.get('swap')) : m.demoApi(H.get('demo'))));
+if (demo) api = await import('./claim-demo.js?v=24').then((m) => (H.get('swap') ? m.demoSwapApi(H.get('swap')) : m.demoApi(H.get('demo'))));
 else {
   api = async (op, body) => {
     let cfg;
