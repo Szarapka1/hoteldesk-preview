@@ -4,7 +4,7 @@
 //   snapshot(s)      what was loaded (or last saved), to diff against
 //   diff(base, s)    what changed since -> the `changes` argument of apply_changes(pid, base_rev, changes)
 // No I/O here.
-import { defaultPolicy } from './policy.js?v=21';
+import { defaultPolicy } from './policy.js?v=22';
 
 // Timestamps come back from Postgres as "2026-12-19T22:28:50.123+00:00"; the engine compares ISO "Z" strings.
 export const isoZ = (v) => {
@@ -47,6 +47,8 @@ export function fromServer(raw) {
     recent: raw.recent && typeof raw.recent === 'object' ? raw.recent : {},
     connections: Array.isArray(raw.connections) ? raw.connections : [],
     inviteLink: raw.inviteLink || null,
+    // What this database can do (pack 22: { archive: true } once out/pack22-data.sql.txt is applied). Never saved back.
+    features: raw.features && typeof raw.features === 'object' ? raw.features : {},
     me: raw.me ? { id: raw.me.id, role: raw.me.role, departments: raw.me.departments || [], name: raw.me.name || '', hotelId } : null,
     users: (raw.users || []).map((u) => ({ ...u, departments: u.departments || [], hotelId })),
     staff: (raw.staff || []).map((x) => ({ ...x, shift: { start: x.shift?.start || null, end: x.shift?.end || null } })),

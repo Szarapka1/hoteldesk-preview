@@ -5,12 +5,12 @@
 //     only when the server gives it a place (report_photo_slot) and the upload works; otherwise the page says the
 //     photo was not attached.
 //   report.html (no token): the demo hotel's page. The report goes into the demo record in THIS browser (labelled).
-import * as store from './store.js?v=21';
-import { ingest } from '../core/conversation.js?v=21';
-import { monitor } from '../core/monitor.js?v=21';
-import { logoMark } from './icons.js?v=21';
-import { readPhoto, photoBlob } from './photo.js?v=21';
-import { loadConfig, anonRpc, uploadPhoto } from './hotel.js?v=21';
+import * as store from './store.js?v=22';
+import { ingest } from '../core/conversation.js?v=22';
+import { monitor } from '../core/monitor.js?v=22';
+import { logoMark } from './icons.js?v=22';
+import { readPhoto, photoBlob } from './photo.js?v=22';
+import { loadConfig, anonRpc, uploadPhoto } from './hotel.js?v=22';
 
 document.getElementById('logo')?.insertAdjacentHTML('afterbegin', logoMark);
 

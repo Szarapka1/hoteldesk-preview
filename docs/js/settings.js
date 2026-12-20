@@ -3,20 +3,21 @@
 // staff, rooms and areas through apply_changes (js/data.js); access through set_access; the WhatsApp Bridge through
 // bridge_create_pairing / network_bridges / bridge_control; the report link through my_report_link.
 // Supervisors and view-only people see only their account and help: settings are the owner's and managers'.
-import { icon } from './icons.js?v=21';
-import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, bridgeSends, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=21';
-import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=21';
-import * as data from './data.js?v=21';
-import { clearAuth } from './session.js?v=21';
-import { rpc, select } from './hotel.js?v=21';
-import { qrSvg } from './qr.js?v=21';
-import { sameDay, shortDate, zoneLabel } from './time.js?v=21';
-import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=21';
-import { APP_ROLES, grant, revoke } from '../core/access.js?v=21';
-import { monitor } from '../core/monitor.js?v=21';
-import { connectionStatus } from '../core/channels.js?v=21';
-import { COMMON_AREAS } from '../core/locations.js?v=21';
-import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=21';
+import { icon } from './icons.js?v=22';
+import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, bridgeSends, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=22';
+import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=22';
+import * as data from './data.js?v=22';
+import { clearAuth } from './session.js?v=22';
+import { rpc, select } from './hotel.js?v=22';
+import { qrSvg } from './qr.js?v=22';
+import { sameDay, shortDate, zoneLabel } from './time.js?v=22';
+import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=22';
+import { APP_ROLES, grant, revoke } from '../core/access.js?v=22';
+import { monitor } from '../core/monitor.js?v=22';
+import { connectionStatus } from '../core/channels.js?v=22';
+import { archiveStaff, restoreStaff, openJobsOf } from '../core/conversation.js?v=22';
+import { COMMON_AREAS } from '../core/locations.js?v=22';
+import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=22';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -26,6 +27,19 @@ const act = (label, fn) => data.act(label, fn);
 const pushAudit = (s, by, action, detail, at = new Date()) => s.audit.push({ id: 'a' + (++s.seq).toString(36), hotelId: s.hotelId, at: new Date(at).toISOString(), actor: by, auto: false, action, ticketId: null, messageId: null, detail });
 
 const staffDept = (d) => DEPARTMENTS[d]?.label || d;
+// Pack 22: people removed from the team (archivedAt) leave every list; their history stays.
+const onTeam = (s) => s.staff.filter((x) => !x.archivedAt);
+const archiveReady = () => !real() || !!S().features?.archive;
+function staffRemoveBox(s, x) {
+  const open = openJobsOf(s, x.id);
+  const keep = (w) => `<button class="btn small ghost" type="button" data-sact="staff-remove-ask" data-id="${x.id}">${w}</button>`;
+  let body;
+  if (!archiveReady()) body = `<p class="small" id="srm-p-${x.id}" data-remove-off>Removing is not switched on for your hotel's database yet (an update for this version has not been applied). Nothing was changed. You can switch off "In use" so ${esc(x.name.split(' ')[0])} gets no new jobs.</p><div class="row">${keep('OK')}</div>`;
+  else if (open) body = `<p class="small" id="srm-p-${x.id}">${esc(x.name)} has ${open} open job${open === 1 ? '' : 's'}: reassign ${open === 1 ? 'it' : 'them'} on the Board first. Nothing was changed.</p><div class="row">${keep('OK')}</div>`;
+  else body = `<p class="small" id="srm-p-${x.id}"><b>Removed from lists; history kept.</b> ${esc(x.name)} leaves the staff list and the pickers and gets no jobs. Their name stays on past jobs and in the activity log, under your name. Nobody is told: nothing is sent. You can put them back later.</p>
+      <div class="row"><button class="btn small danger" type="button" data-sact="staff-remove" data-id="${x.id}">Remove from the team</button>${keep('Keep them')}</div>`;
+  return `<div class="card flat fix confirm-box" role="alertdialog" aria-modal="false" aria-labelledby="srm-h-${x.id}" aria-describedby="srm-p-${x.id}" style="grid-column:1/-1"><h3 id="srm-h-${x.id}">Remove ${esc(x.name)} from the team?</h3>${body}</div>`;
+}
 const toggle = (attr, on, label, { disabled = false, hint = '' } = {}) => `<label class="switch"><input type="checkbox" role="switch" ${attr} ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span><b>${esc(label)}</b>${hint ? `<br><small class="muted">${hint}</small>` : ''}</span></label>`;
 const tone = (st) => (st.tone === 'ok' ? 'sage' : st.tone === 'warn' ? 'peach' : 'bad');
 
@@ -117,9 +131,11 @@ const PAGES = {
     const cur = editing?.shift?.start ? `${editing.shift.start}-${editing.shift.end}` : '07:00-15:00';
     if (!shifts.includes(cur)) shifts.push(cur);
     const shiftWord = (v) => (v === '00:00-24:00' ? 'All day' : v.replace('-', '–'));
+    const team = onTeam(s);
+    const gone = s.staff.filter((x) => x.archivedAt);
     return `<p class="muted">Your team does not sign in or install anything. Nudge recognises them by the name (or number) they use in the group.</p>
-      ${s.staff.length ? `<div class="table-wrap"><table class="plain-table"><thead><tr><th>Name</th><th>Department</th><th>Language</th><th>Shift</th><th>In use</th><th></th></tr></thead><tbody>
-      ${s.staff.map((x) => `<tr><td><span class="row tight">${avatar(x.id, 24)}<span><b>${esc(x.name)}</b><br><small class="muted">${x.phone ? `${esc(x.phone)}${x.invented ? ' (invented)' : ''}` : 'no number'}</small></span></span></td><td>${esc(staffDept(x.department))}${x.lead ? ' <span class="badge">Lead</span>' : ''}</td><td>${esc(LANG_NAMES[x.lang] || x.lang || '')}</td><td>${x.shift?.start ? `${esc(x.shift.start)}–${esc(x.shift.end)}` : '<span class="muted">not set</span>'}</td><td><input type="checkbox" role="switch" data-staffon="${x.id}" ${x.active !== false ? 'checked' : ''} aria-label="${esc(x.name)} gets jobs"></td><td><button class="btn small ghost" type="button" data-sact="staff-edit" data-id="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button></td></tr>`).join('')}
+      ${team.length ? `<div class="table-wrap"><table class="plain-table"><thead><tr><th>Name</th><th>Department</th><th>Language</th><th>Shift</th><th>In use</th><th></th></tr></thead><tbody>
+      ${team.map((x) => `<tr><td><span class="row tight">${avatar(x.id, 24)}<span><b>${esc(x.name)}</b><br><small class="muted">${x.phone ? `${esc(x.phone)}${x.invented ? ' (invented)' : ''}` : 'no number'}</small></span></span></td><td>${esc(staffDept(x.department))}${x.lead ? ' <span class="badge">Lead</span>' : ''}</td><td>${esc(LANG_NAMES[x.lang] || x.lang || '')}</td><td>${x.shift?.start ? `${esc(x.shift.start)}–${esc(x.shift.end)}` : '<span class="muted">not set</span>'}</td><td><input type="checkbox" role="switch" data-staffon="${x.id}" ${x.active !== false ? 'checked' : ''} aria-label="${esc(x.name)} gets jobs"></td><td><button class="btn small ghost" type="button" data-sact="staff-edit" data-id="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button></td></tr>`).join('')}
       </tbody></table></div>` : `<div class="card"><p style="margin:0">Nobody yet. Add the people in your staff chat: Nudge then knows who reported a job and who can take it.</p></div>`}
       <h2 id="np-h">${editing ? `Edit ${esc(editing.name)}` : 'Add someone'}</h2><div class="card form-grid">
         <label>Name<input type="text" id="np-name" maxlength="80" placeholder="As shown in WhatsApp" value="${esc(editing?.name || '')}"></label>
@@ -127,13 +143,16 @@ const PAGES = {
         <label>Language<select id="np-lang">${Object.entries(LANG_NAMES).map(([k, v]) => `<option value="${k}" ${editing?.lang === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label>WhatsApp number<input type="tel" id="np-phone" inputmode="tel" placeholder="+44 7700 900123" autocomplete="off" value="${esc(editing?.phone || '')}"></label>
         <label>Shift<select id="np-shift">${shifts.map((v) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${shiftWord(v)}</option>`).join('')}</select></label>
-        <div class="row"><button class="btn small" data-sact="add-person">${editing ? 'Save changes' : 'Add to the directory'}</button>${editing ? '<button class="btn small ghost" type="button" data-sact="staff-edit-cancel">Cancel</button>' : ''}</div></div>`;
+        <div class="row"><button class="btn small" data-sact="add-person">${editing ? 'Save changes' : 'Add to the directory'}</button>${editing ? '<button class="btn small ghost" type="button" data-sact="staff-edit-cancel">Cancel</button>' : ''}</div>
+        ${editing && ui.staffRemoveAsk !== editing.id ? `<button type="button" class="linkbtn small" style="grid-column:1/-1;justify-self:start" data-sact="staff-remove-ask" data-id="${editing.id}">Remove ${esc(editing.name)} from the team…</button>` : ''}
+        ${editing && ui.staffRemoveAsk === editing.id ? staffRemoveBox(s, editing) : ''}</div>
+      ${gone.length ? `<details class="card removed-staff" style="margin-top:14px"><summary><b>Removed from the team (${gone.length})</b></summary><p class="muted small" style="margin:8px 0 0">They get no jobs and are not on any list. Their name stays on past jobs and in the activity log.</p><ul class="plain removed-list">${gone.map((x) => `<li><span>${esc(x.name)} <small class="muted">${esc(staffDept(x.department))}, removed ${esc(shortDate(x.archivedAt))}</small></span><button class="btn small ghost" type="button" data-sact="staff-restore" data-id="${x.id}">Put back</button></li>`).join('')}</ul></details>` : ''}`;
   },
   roles: () => {
     const s = S();
     const cc = s.policy.crossCover || {};
     const pairs = [['maintenance', 'front_desk'], ['maintenance', 'housekeeping'], ['housekeeping', 'front_desk'], ['kitchen', 'housekeeping']];
-    return `<div class="card"><ul class="plain">${Object.entries(DEPARTMENTS).map(([k, v]) => { const m = s.staff.filter((x) => x.department === k); return `<li><b>${v.label}</b>: ${m.map((x) => esc(x.name)).join(', ') || 'nobody yet'}</li>`; }).join('')}</ul></div>
+    return `<div class="card"><ul class="plain">${Object.entries(DEPARTMENTS).map(([k, v]) => { const m = onTeam(s).filter((x) => x.department === k); return `<li><b>${v.label}</b>: ${m.map((x) => esc(x.name)).join(', ') || 'nobody yet'}</li>`; }).join('')}</ul></div>
       <h2>Who may take over a job</h2><p class="muted">When someone in the chat says "I'll take it", Nudge hands the job over by itself only inside the job's own department. Anyone else is a suggestion you confirm. You can widen that here.</p>
       <div class="card stack-s">${pairs.map(([job, from]) => toggle(`data-cover="${job}|${from}"`, (cc[job] || []).includes(from), `${DEPARTMENTS[from].label} may take ${DEPARTMENTS[job].label.toLowerCase()} jobs`)).join('')}</div>`;
   },
@@ -495,6 +514,32 @@ export async function settingsClick(e) {
         return toast('Added. Nudge now recognises them in messages, in six languages.');
       }
       case 'staff-edit': ui.staffEdit = el.dataset.id; for (const f of ['#np-name', '#np-phone']) { const x = $(f); if (x) x.value = ''; } ctx.render(); { const p = s.staff.find((x) => x.id === el.dataset.id); if ($('#np-name') && p) { $('#np-name').value = p.name; $('#np-phone').value = p.phone || ''; } } $('#np-h')?.scrollIntoView({ block: 'start' }); $('#np-name')?.focus(); return;
+      case 'staff-remove-ask': {
+        ui.staffRemoveAsk = ui.staffRemoveAsk === el.dataset.id ? null : el.dataset.id;
+        ctx.render();
+        if (ui.staffRemoveAsk) $('[role="alertdialog"] [data-sact="staff-remove-ask"]')?.focus();
+        return;
+      }
+      case 'staff-remove': {
+        const id = el.dataset.id;
+        ui.staffRemoveAsk = null;
+        if (!managesHotel()) return toast('Only the owner or a manager removes someone from the team.');
+        if (!archiveReady()) { ctx.render(); return toast('Removing is not switched on for your hotel\'s database yet. Nothing was changed.'); }
+        const name = s.staff.find((x) => x.id === id)?.name || 'They';
+        try { act(`remove ${name}`, (st) => archiveStaff(st, id, { by: who, at: now })); } catch (e) { ctx.render(); return toast(`Not removed: ${e.message}`); }
+        ui.staffEdit = null; for (const f of ['#np-name', '#np-phone']) { const x = $(f); if (x) x.value = ''; }
+        ctx.render();
+        return toast(`${name} removed from the team lists. History kept. Nobody was messaged.`);
+      }
+      case 'staff-restore': {
+        const id = el.dataset.id;
+        if (!managesHotel()) return toast('Only the owner or a manager puts someone back.');
+        if (!archiveReady()) return toast('Not switched on for your hotel\'s database yet. Nothing was changed.');
+        const name = s.staff.find((x) => x.id === id)?.name || 'They';
+        try { act(`put back ${name}`, (st) => restoreStaff(st, id, { by: who, at: now })); } catch (e) { return toast(`Not changed: ${e.message}`); }
+        ctx.render();
+        return toast(`${name} is back on the team and gets jobs again. Nobody was messaged.`);
+      }
       case 'staff-edit-cancel': ui.staffEdit = null; for (const f of ['#np-name', '#np-phone']) { const x = $(f); if (x) x.value = ''; } return ctx.render();
       case 'add-person': {
         const name = $('#np-name').value.replace(/\s+/g, ' ').trim();
@@ -677,13 +722,13 @@ export function viewSettings() {
       <div class="cards6">${card('billing', 'card', 'Account & help', 'Your sign-in, your access and help.', [['Signed in as', esc(me().name || signedInUser()?.name || '')], ['Access', esc(APP_ROLES[me().role]?.label || me().role)]], 'Open')}</div>`;
   }
   if (real()) loadReportToken();
-  const n = (d) => s.staff.filter((x) => x.department === d).length;
+  const n = (d) => onTeam(s).filter((x) => x.department === d).length;
   const st = chatStatus(s);
   const p = s.policy;
   const link = reportLink();
   const cards = [
     card('hotel', 'hotel', 'Hotel details & room list', 'Hotel name, rooms, floors, common areas and your property system (PMS).', [['Hotel', esc(s.name)], ['Rooms', esc(roomSummary(s, { short: true }))], ...(real() ? [['Time zone', esc(zoneLabel())]] : []), ['PMS', '<span class="pill soon">Coming soon</span>']]),
-    card('staff', 'users', 'Staff & assignments', 'Add staff, departments and who may take over.', [['Staff', `${s.staff.length} staff`], ['Teams', `${n('management')} management, ${n('housekeeping')} housekeeping, ${n('maintenance')} maintenance, ${n('front_desk')} front desk`]]),
+    card('staff', 'users', 'Staff & assignments', 'Add staff, departments and who may take over.', [['Staff', `${onTeam(s).length} staff`], ['Teams', `${n('management')} management, ${n('housekeeping')} housekeeping, ${n('maintenance')} maintenance, ${n('front_desk')} front desk`]]),
     card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>`], ...(st.state === 'none' && !s.demo ? [['Next step', '<button type="button" class="linkbtn" data-sact="open" data-k="chat">Create pairing code</button>']] : []), ...(!s.demo && ctx.bridges ? [['Sending', sendPill(bridgeSends())]] : []), ['Last received', esc(lastReceived(s))]]),
     card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ...(s.demo ? [['Pause', onOff((s.connections[0] || {}).status === 'paused')]] : [])]),
     card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} ${s.users.length === 1 ? 'person' : 'people'}`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
@@ -695,7 +740,6 @@ export function viewSettings() {
       ${link ? `<p class="url" data-report-url>${esc(link)}</p><div class="row"><button class="btn small" type="button" data-sact="copy-link">${icon('copy')} Copy link</button><a class="btn small ghost" href="${esc(link)}" target="_blank" rel="noopener">Open</a><a class="btn small ghost" href="${esc(stickerHref())}" target="_blank" rel="noopener">${icon('qr')} Printable QR</a></div>
       <p class="muted small" style="margin:0">Staff open it on their phone to report a problem: no app, no login, any language. ${s.demo ? 'Demo: reports stay in the browser they were written in.' : 'Reports from it land on this board. Keep it to your staff.'}</p>` : `<p class="muted small" style="margin:0">${ctx.reportTokenError ? `Your hotel's link could not be read (${esc(ctx.reportTokenError)}). Reload the page to try again.` : 'Reading your hotel\'s link…'}</p>`}</section>`;
   return `<div class="page-h"><div><h1>Settings</h1><p>Set up your hotel, team, chat, Nudge rules and access.</p></div></div>
-    ${reportCard}
     <div class="set-grid">
       <div class="cards6">${cards.join('')}</div>
       <aside class="card chatpanel" aria-label="Staff chat">
@@ -715,7 +759,8 @@ export function viewSettings() {
           <div class="copyrow"><span class="small" style="font-weight:600">Email</span><span class="small muted"><span class="pill soon">Coming soon</span> Meanwhile paste emails into <a href="#new/import">Import</a>.</span></div>
           <div class="copyrow"><span class="small" style="font-weight:600">Report link</span><button class="btn small ghost" type="button" data-sact="copy-link">${icon('link')} Copy</button>${link ? `<a class="btn small ghost" href="${esc(stickerHref())}" target="_blank" rel="noopener">Sticker</a>` : ''}</div></div>
       </aside>
-    </div>`;
+    </div>
+    ${reportCard}`;
 }
 
 const DRAWERS = {

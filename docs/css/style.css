@@ -76,7 +76,7 @@ code { background: var(--cream-2); padding: 1px 5px; border-radius: 6px; font-si
 .btn.two-line { flex-direction: column; align-items: flex-start; text-align: left; line-height: 1.2; padding: 12px 16px; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--forest); font: inherit; font-weight: 600; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
 .iconbtn { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; width: 38px; height: 38px; display: inline-grid; place-items: center; cursor: pointer; color: var(--ink); }
-input[type=text], input[type=search], input[type=email], input[type=date], input[type=time], input[type=datetime-local], input:not([type]), select, textarea {
+input[type=text], input[type=tel], input[type=number], input[type=search], input[type=email], input[type=date], input[type=time], input[type=datetime-local], input:not([type]), select, textarea {
   width: 100%; font: 15px/1.4 var(--font); color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 42px; }
 textarea { resize: vertical; }
 label { display: block; font-weight: 600; font-size: 14px; color: var(--ink-2); }
@@ -229,7 +229,13 @@ table.jobs tbody tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--terra);
 .timeline small { color: var(--muted); display: block; }
 .tp-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
 .tp-acts .btn { padding-left: 8px; padding-right: 8px; }
-.tp-acts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tp-acts.four { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Review / Reassign / Complete stay one row, as in the approved board picture; Waiting sits under them. */
+.tp-acts.four > [data-act="wait-toggle"], .tp-acts.four > [data-act="wait-end"] { order: 1; grid-column: 1 / -1; justify-self: start; }
+.tp-acts.four > [data-act="wait-toggle"] { background: none; border: 0; box-shadow: none; padding: 0; min-height: 28px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; }
+.tp-acts.four > [data-act="wait-toggle"]:hover { background: none; color: var(--forest); }
+.tp-acts.four > [data-act="wait-toggle"] .i { width: 15px; height: 15px; }
+.tp-acts.four + .wait-form, .tp-acts.four ~ .tp-fix { margin-top: 6px; }
 .wait-note { display: flex; gap: 8px; align-items: flex-start; }
 .wait-note .i { flex: none; margin-top: 2px; }
 .qr-done { margin: 8px 0 0; }
@@ -542,7 +548,7 @@ body.report h2 { margin-top: 1.4em; }
   table.simple { font-size: 13px; }
   table.simple .hide-s { display: none; }
   .tp-acts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .tp-acts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tp-acts.four { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .toast { bottom: calc(var(--tabbar) + 14px); }
   body:not(.app) main > section { padding: 44px 0; }
   .top nav { gap: 14px; }
@@ -707,6 +713,9 @@ table.simple td:first-child { white-space: nowrap; }
 .floor-edit input { width: 96px; min-height: 40px; }
 /* Settings: the staff report link, shown in full with Copy. */
 .report-url { display: grid; gap: 8px; margin: 0 0 18px; }
+/* The staff report link card sits under the six cards and the Staff chat panel, so Settings opens on Hotel details
+   and Staff as in the approved Settings picture. */
+.set-grid + .report-url { margin: 18px 0 0; }
 .report-url .url { font: 600 13.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--cream); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; word-break: break-all; color: var(--ink); }
 .report-url .row { gap: 8px; flex-wrap: wrap; }
 .pill.soon { background: var(--grey); color: var(--grey-ink); }
@@ -722,3 +731,10 @@ table.simple td:first-child { white-space: nowrap; }
 .receipts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .receipts li:last-child { border-bottom: 0; }
 .receipts li b { margin-left: auto; }
+/* Pack 22: remove (archive) a ticket or a person. A confirm step that says what happens; the button is the only red one. */
+.btn.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+.btn.danger:hover { background: #962f21; }
+.confirm-box { border-color: #e7b7ad; }
+.confirm-box h3 { margin: 0 0 6px; }
+.confirm-box p { margin: 0 0 10px; }
+.removed-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }

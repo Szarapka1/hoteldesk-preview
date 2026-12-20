@@ -1,16 +1,16 @@
 // shell.js: what every page of the Turndown manager app shares: the record (ctx.S, the demo or the hotel's own),
 // the signed-in person and what they may do, small rendering helpers, the sheet/panel and toasts.
-import { icon } from './icons.js?v=21';
-import { CATEGORY_LABELS } from '../core/parse.js?v=21';
-import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=21';
-import { DEMO_USERS } from '../core/demo.js?v=21';
-import { ACTIVE_STATES } from '../core/tickets.js?v=21';
-import { openAttention } from '../core/conversation.js?v=21';
-import { connectionStatus } from '../core/channels.js?v=21';
-import { authStorage, readJsonItem, USER_KEY } from './session.js?v=21';
-import { can } from '../core/access.js?v=21';
-import { photoUrl, cachedPhotoUrl } from './data.js?v=21';
-import { ago, hhmm, dayTime } from './time.js?v=21';
+import { icon } from './icons.js?v=22';
+import { CATEGORY_LABELS } from '../core/parse.js?v=22';
+import { DEPARTMENTS, locationLabel } from '../core/locations.js?v=22';
+import { DEMO_USERS } from '../core/demo.js?v=22';
+import { ACTIVE_STATES } from '../core/tickets.js?v=22';
+import { openAttention } from '../core/conversation.js?v=22';
+import { connectionStatus } from '../core/channels.js?v=22';
+import { authStorage, readJsonItem, USER_KEY } from './session.js?v=22';
+import { can } from '../core/access.js?v=22';
+import { photoUrl, cachedPhotoUrl } from './data.js?v=22';
+import { ago, hhmm, dayTime } from './time.js?v=22';
 export { ago, hhmm, dayTime };
 
 export const ctx = { S: null, ui: {}, render: () => {} };

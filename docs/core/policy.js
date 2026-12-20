@@ -1,6 +1,6 @@
 // policy.js: what Turndown may do by itself for one hotel, and what always waits for a person.
 // The table mirrors the product promise. Approval-required rows are LOCKED: no setting turns them automatic.
-import { normalise } from './parse.js?v=21';
+import { normalise } from './parse.js?v=22';
 
 // Only rows the engine really reads (core/conversation.js, core/monitor.js, signoffRoute below). Reading six languages
 // and preparing the handover are not switches: they always happen.

@@ -3,33 +3,33 @@
 // Signed out it runs the clearly labelled DEMO hotel kept in this browser (on the demo clock). Signed in it runs the
 // person's own hotel from its database (js/data.js), on the real clock in the hotel's time zone, with what their role
 // allows (core/access.js).
-import * as data from './data.js?v=21';
-import { icon, logoMark } from './icons.js?v=21';
+import * as data from './data.js?v=22';
+import { icon, logoMark } from './icons.js?v=22';
 import {
   ctx, esc, $, ago, hhmm, dayTime, me, may, mayWork, managesHotel, isPerson, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
   thumb, photoOf, hydratePhotos, emptyState, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate, bridgeStatus, bridgeSends,
   isHeld, WAIT_WORDS,
-} from './shell.js?v=21';
-import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=21';
-import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=21';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=21';
-import { loadPlan, planBanner, planReturn } from './plan.js?v=21';
+} from './shell.js?v=22';
+import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=22';
+import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=22';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=22';
+import { loadPlan, planBanner, planReturn } from './plan.js?v=22';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention,
-  setWaiting, endWaiting, WAIT_REASONS, locationHistory, openAttention, ticketById,
-} from '../core/conversation.js?v=21';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=21';
-import { draftFromManager, confirmDraft } from '../core/create.js?v=21';
-import { prepareHandover } from '../core/handover.js?v=21';
-import { handSendLinks } from '../core/channels.js?v=21';
-import { createDraft, approve } from '../core/outbox.js?v=21';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=21';
-import { locationLabel, extractLocation } from '../core/locations.js?v=21';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=21';
-import { authStorage } from './session.js?v=21';
-import { readPhoto, photoBlob } from './photo.js?v=21';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=21';
+  setWaiting, endWaiting, WAIT_REASONS, locationHistory, openAttention, ticketById, archiveTicket,
+} from '../core/conversation.js?v=22';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=22';
+import { draftFromManager, confirmDraft } from '../core/create.js?v=22';
+import { prepareHandover } from '../core/handover.js?v=22';
+import { handSendLinks } from '../core/channels.js?v=22';
+import { createDraft, approve } from '../core/outbox.js?v=22';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=22';
+import { locationLabel, extractLocation } from '../core/locations.js?v=22';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=22';
+import { authStorage } from './session.js?v=22';
+import { readPhoto, photoBlob } from './photo.js?v=22';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=22';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -74,6 +74,8 @@ function drawChrome(page) {
 
 // ---------------------------------------------------------------- BOARD
 const sinceMidnight = () => todayStart();
+// A removed ticket (pack 22: archivedAt) leaves every list; its history stays (timeline, activity log, export).
+const SHOWN = (t) => !t.archivedAt;
 function waitingTickets() { const s = S(); return s.tickets.filter((t) => t.state !== 'verified' && t.state !== 'cancelled' && isWaiting(s, t)); }
 // Jobs a person marked waiting (for a part, the guest...): still open, not chased.
 function heldTickets() { return S().tickets.filter(isHeld); }
@@ -107,7 +109,7 @@ function nudgeLine(e) {
 function tabTickets(tab) {
   const s = S();
   if (tab === 'waiting') { const a = waitingTickets(); return [...a, ...heldTickets().filter((t) => !a.includes(t))]; }
-  if (tab === 'done') { const start = sinceMidnight(); return s.tickets.filter((t) => t.state === 'verified' && new Date(t.doneAt || t.updatedAt) >= start); }
+  if (tab === 'done') { const start = sinceMidnight(); return s.tickets.filter((t) => SHOWN(t) && t.state === 'verified' && new Date(t.doneAt || t.updatedAt) >= start); }
   return s.tickets.filter(ACTIVE);
 }
 function filteredTickets(tab = ui.tab) {
@@ -244,6 +246,7 @@ function timelineFor(t) {
     else if (e.type === 'recurring') { title = 'Recurring fault flagged'; sub = e.note || ''; }
     else if (e.type === 'waiting') { title = `${who(e.by)} marked it waiting`; sub = e.note || ''; }
     else if (e.type === 'resumed') { title = `${who(e.by)} ended the wait`; sub = e.note || ''; }
+    else if (e.type === 'removed') { title = `${who(e.by)} removed it from the lists`; sub = 'History kept'; }
     else if (e.type === 'corrected') { title = `${who(e.by)} corrected the ticket`; sub = e.note || ''; }
     else if (e.type === 'progress' || e.type === 'note') { title = auto ? 'Nudge logged an update' : `${who(e.by)} added a note`; sub = e.note || ''; }
     else { title = e.type; sub = e.note || ''; }
@@ -268,11 +271,11 @@ function ticketPanel(t) {
   const drafts = s.outbox.filter((m) => m.ticketId === t.id);
   const att = openAttention(s).filter((a) => a.ticketId === t.id);
   const editing = ui.editing === t.id;
-  const staffOpts = s.staff.filter((x) => x.department !== 'management').map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(DEPARTMENTS[x.department].label)}</option>`).join('');
+  const staffOpts = s.staff.filter((x) => x.department !== 'management' && !x.archivedAt).map((x) => `<option value="${x.id}">${esc(x.name)} · ${esc(DEPARTMENTS[x.department].label)}</option>`).join('');
   const locOpts = [...s.rooms.map((r) => ['room:' + r.number, 'Room ' + r.number]), ...s.areas.map((a) => ['area:' + a.id, a.label])];
   const cur = t.location ? `${t.location.kind}:${t.location.id}` : '';
   const sel = (name, opts, val) => `<select data-fix="${name}" aria-label="${name}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  const work = mayWork(t);
+  const work = mayWork(t) && !t.archivedAt;
   let third;
   if (!work) third = '';
   else if (t.state === 'done') third = `<button class="btn small" data-act="signoff" data-id="${t.id}">${icon('check')} Approve</button>`;
@@ -313,6 +316,9 @@ function ticketPanel(t) {
       ${waitBtn}${third}
     </div>${waitForm}${doneForm}` : `<p class="muted small">${me().role === 'viewer' ? 'View only: you can see this job but not change it.' : 'This job belongs to another department: you can see it but not change it.'}</p>`}
     ${work && !editing && t.state !== 'cancelled' ? `<button type="button" class="linkbtn small tp-fix" data-act="edit" data-id="${t.id}">Correct details${ACTIVE(t) ? ' or cancel' : ''}</button>` : ''}
+    ${work && t.state === 'cancelled' && managesHotel() && ui.removeAsk !== t.id ? `<button type="button" class="linkbtn small tp-fix" data-act="remove-ask" data-id="${t.id}">Remove ticket…</button>` : ''}
+    ${t.archivedAt ? `<p class="note info small" data-removed>${icon('undo')} Removed from lists ${esc(dayTime(t.archivedAt))}${t.archivedBy ? ' by ' + esc(actorName(t.archivedBy)) : ''}. History kept: the timeline below, the activity log and the export still have it.</p>` : ''}
+    ${work && !editing && ui.removeAsk === t.id ? removeBox(t) : ''}
     ${work && ui.reassign === t.id && ACTIVE(t) && !staffOpts ? `<p class="note info small">Nobody is on the staff list yet, so there is nobody to give it to. ${managesHotel() ? `<button type="button" class="linkbtn" data-act="set-open" data-k="staff">Add your team</button>` : 'The owner or a manager adds the team.'}</p>` : ''}
     ${work && ui.reassign === t.id && ACTIVE(t) && staffOpts ? `<label class="sr" for="re-${t.id}">Assign to</label><select id="re-${t.id}" data-reassign="${t.id}"><option value="">Choose a person…</option>${staffOpts}</select><small class="muted">Nothing is sent to them: tell them in the chat, or approve a message from New ticket.</small>` : ''}
     ${work && editing ? `<div class="card flat fix"><h3>Correct what Nudge understood</h3>
@@ -321,10 +327,23 @@ function ticketPanel(t) {
       <label>Department ${sel('department', [['', 'None'], ...Object.entries(DEPARTMENTS).map(([k, v]) => [k, v.label])], t.department || '')}</label>
       <label>Priority ${sel('priority', Object.entries(PRIORITY_LABEL), t.priority)}</label>
       <label class="check"><input type="checkbox" data-fix="safety" ${t.safety ? 'checked' : ''}> <span>Safety-critical (needs a person's sign-off)</span></label>
-      <div class="row" style="margin-top:10px"><button class="btn small" data-act="save-fix" data-id="${t.id}">Save correction</button>${t.state === 'done' ? `<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>` : ''}${ACTIVE(t) ? `<button class="btn small ghost" data-act="cancel" data-id="${t.id}">Cancel ticket</button>` : ''}</div><p class="muted small">What it was before is kept in the history.</p></div>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn small" data-act="save-fix" data-id="${t.id}">Save correction</button>${t.state === 'done' ? `<button class="btn small ghost" data-act="reopen" data-id="${t.id}">Reopen</button>` : ''}${ACTIVE(t) ? `<button class="btn small ghost" data-act="cancel" data-id="${t.id}">Cancel ticket</button>` : ''}</div><p class="muted small">What it was before is kept in the history.</p>${managesHotel() ? (ui.removeAsk === t.id ? removeBox(t) : `<button type="button" class="linkbtn small" data-act="remove-ask" data-id="${t.id}">Remove ticket…</button>`) : ''}</div>` : ''}
     <h3>Ticket timeline</h3><ul class="timeline">${timelineFor(t)}</ul>
     ${drafts.length ? `<h3>Messages about it</h3>${drafts.map(messageCard).join('')}` : ''}
   </div>`;
+}
+// Remove a ticket (pack 22): a confirm step that says what happens. Owners and managers only (the database refuses
+// anyone else). A real hotel whose database has not had out/pack22-data.sql.txt yet says so and changes nothing.
+const archiveReady = () => !real() || !!S().features?.archive;
+function removeBox(t) {
+  const head = `<h3 id="rm-h-${t.id}">Remove ${esc(ticketNo(t))}, ${esc(where(t))} · ${esc(taskOf(t))}?</h3>`;
+  const keep = `<button class="btn small ghost" type="button" data-act="remove-ask" data-id="${t.id}">Keep it</button>`;
+  let body;
+  if (!archiveReady()) body = `<p class="small" id="rm-p-${t.id}" data-remove-off>Removing is not switched on for your hotel's database yet (an update for this version has not been applied). Nothing was changed.${ACTIVE(t) ? ' You can still cancel the ticket.' : ''}</p><div class="row">${keep.replace('Keep it', 'OK')}</div>`;
+  else if (t.state === 'done') body = `<p class="small" id="rm-p-${t.id}">It is waiting for your approval: approve it or reopen it first, then remove it. Nothing was changed.</p><div class="row">${keep.replace('Keep it', 'OK')}</div>`;
+  else body = `<p class="small" id="rm-p-${t.id}"><b>Removed from lists; history kept.</b> It leaves the board, the rooms and the handover.${ACTIVE(t) ? ' It is cancelled first.' : ''} Its timeline, the activity log and the export keep everything, under your name. Nobody is told: nothing is sent.</p>
+      <div class="row"><button class="btn small danger" type="button" data-act="remove" data-id="${t.id}">Remove ticket</button>${keep}</div>`;
+  return `<div class="card flat fix confirm-box" role="alertdialog" aria-modal="false" aria-labelledby="rm-h-${t.id}" aria-describedby="rm-p-${t.id}">${head}${body}</div>`;
 }
 // One outgoing message and what really happened to it. "Sent" only when the Bridge acknowledged it.
 function messageCard(d) {
@@ -494,7 +513,7 @@ function roomPanel(locKey) {
   const latest = msgs[0];
   const lt = latest ? ticketById(s, latest.ticketIds[0]) : null;
   const rec = h.recurring[0];
-  const fixes = s.tickets.filter((t) => t.state === 'verified' && t.location && t.location.kind === kind && String(t.location.id) === String(id)).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
+  const fixes = s.tickets.filter((t) => SHOWN(t) && t.state === 'verified' && t.location && t.location.kind === kind && String(t.location.id) === String(id)).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
   const recText = rec ? (rec.category === 'hvac' || SHORT_CAT[rec.category] ? `${rec.in30 || rec.in90} ${SHORT_CAT[rec.category] || rec.category} reports ${rec.in30 ? 'this month' : 'in 90 days'}, recurring issue, consider a deeper check or service` : rec.advice) : '';
   // The panel names the state in words: a room with a maintenance job open "Needs repair" (design P5).
   const needsRepair = st === 'attention' && open.some((t) => t.department === 'maintenance');
@@ -569,10 +588,10 @@ function viewHandover() {
   ui.handover = h;
   ui.hoShift = { shiftKey: key, day: date };
   const inShift = (d) => d && new Date(d) >= from && new Date(d) < to;
-  const done = s.tickets.filter((t) => ['done', 'verified'].includes(t.state) && inShift(t.doneAt)).sort((x, y) => x.doneAt.localeCompare(y.doneAt));
+  const done = s.tickets.filter((t) => SHOWN(t) && ['done', 'verified'].includes(t.state) && inShift(t.doneAt)).sort((x, y) => x.doneAt.localeCompare(y.doneAt));
   // Still to do: open jobs due by the end of this shift (later ones belong to the next shift's list).
   const todo = s.tickets.filter((t) => ACTIVE(t) && dueAt(t, s.policy) < to).sort((x, y) => ({ urgent: 0, high: 1, normal: 2, low: 3 }[x.priority] - { urgent: 0, high: 1, normal: 2, low: 3 }[y.priority]) || x.createdAt.localeCompare(y.createdAt));
-  const reports = s.tickets.filter((t) => inShift(t.createdAt) && t.source !== 'manager' && t.reporter && s.staff.some((x) => x.id === t.reporter)).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+  const reports = s.tickets.filter((t) => SHOWN(t) && inShift(t.createdAt) && t.source !== 'manager' && t.reporter && s.staff.some((x) => x.id === t.reporter)).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
   // Needs checking: the same items the Board counts (conflicts, unclear updates, nobody assigned, late jobs).
   const checks = checkingItems(s);
   const progress = (t) => (isHeld(t) ? [WAIT_WORDS[t.waiting.reason] || 'Waiting', 'outline'] : ['in_progress', 'accepted'].includes(t.state) ? ['In progress', 'peach'] : ['Not started', '']);
@@ -941,7 +960,7 @@ document.addEventListener('click', async (e) => {
   const tid = el.dataset.id;
   try {
     switch (a) {
-      case 'open-ticket': e.preventDefault(); if (isWide() && route().page === 'board') closeSheet(); ui.reassign = null; ui.waitFor = null; ui.completeFor = null; return openTicket(tid);
+      case 'open-ticket': e.preventDefault(); if (isWide() && route().page === 'board') closeSheet(); ui.reassign = null; ui.waitFor = null; ui.completeFor = null; ui.removeAsk = null; return openTicket(tid);
       case 'tab': ui.tab = el.dataset.tab; ui.sel = null; return render();
       case 'needs': return openNeeds(null);
       case 'review': {
@@ -995,7 +1014,21 @@ document.addEventListener('click', async (e) => {
       case 'wait-end': act('end the wait', (st) => endWaiting(st, tid, { by, at: now })); return toast('No longer waiting: Nudge follows it up again');
       case 'reopen': act('reopen', (st) => reopen(st, tid, { by, at: now })); return toast('Reopened');
       case 'cancel': act('cancel the ticket', (st) => cancelTicket(st, tid, { by, at: now })); return toast('Cancelled');
-      case 'edit': ui.editing = ui.editing === tid ? null : tid; return render();
+      case 'remove-ask': {
+        ui.removeAsk = ui.removeAsk === tid ? null : tid;
+        render();
+        if (ui.removeAsk) (document.querySelector('.sheet-body [role="alertdialog"] [data-act="remove-ask"]') || document.querySelector('[role="alertdialog"] [data-act="remove-ask"]'))?.focus();
+        return;
+      }
+      case 'remove': {
+        ui.removeAsk = null; ui.editing = null;
+        if (!managesHotel()) return toast('Only the owner or a manager removes a ticket.');
+        if (!archiveReady()) { render(); return toast('Removing is not switched on for your hotel\'s database yet. Nothing was changed.'); }
+        try { act('remove the ticket', (st) => archiveTicket(st, tid, { by, at: now })); } catch (e) { render(); return toast(`Not removed: ${e.message}`); }
+        closeSheet(); ui.sel = null; render();
+        return toast('Removed from lists. History kept: timeline, activity log and export.');
+      }
+      case 'edit': ui.editing = ui.editing === tid ? null : tid; ui.removeAsk = null; return render();
       case 'save-fix': {
         const root = el.closest('.tp');
         const v = (k) => root.querySelector(`[data-fix="${k}"]`);

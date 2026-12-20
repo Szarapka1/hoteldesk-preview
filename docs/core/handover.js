@@ -1,10 +1,10 @@
 // handover.js: write the shift handover from the day's tickets.
 // Returns { structured, text }. Plain text is ready to paste or send (as a draft).
-import { CATEGORY_LABELS } from './parse.js?v=21';
-import { ACTIVE_STATES, sortTickets } from './tickets.js?v=21';
-import { repeatFaults } from './faults.js?v=21';
-import { locationLabel } from './locations.js?v=21';
-import { dueAt } from './monitor.js?v=21';
+import { CATEGORY_LABELS } from './parse.js?v=22';
+import { ACTIVE_STATES, sortTickets } from './tickets.js?v=22';
+import { repeatFaults } from './faults.js?v=22';
+import { locationLabel } from './locations.js?v=22';
+import { dueAt } from './monitor.js?v=22';
 
 function hhmm(d) {
   const x = new Date(d);
@@ -112,10 +112,11 @@ const ATTENTION_WORDS = { safety_signoff: 'safety sign-off', conflict: 'conflict
 export function prepareHandover(s, { from, to, shiftName = 'Shift', nextShiftName = 'next shift', now = to } = {}) {
   const name = (id) => (s.staff.find((x) => x.id === id) || {}).name || 'nobody yet';
   const inRange2 = (d) => d && new Date(d) >= new Date(from) && new Date(d) < new Date(to);
-  const completed = s.tickets.filter((t) => ['done', 'verified'].includes(t.state) && inRange2(t.doneAt)).sort((a, b) => a.doneAt.localeCompare(b.doneAt));
-  const outstanding = sortTickets(s.tickets.filter((t) => ACTIVE_STATES.has(t.state)));
+  const shown = s.tickets.filter((t) => !t.archivedAt); // a removed ticket (pack 22) leaves the handover; its history stays
+  const completed = shown.filter((t) => ['done', 'verified'].includes(t.state) && inRange2(t.doneAt)).sort((a, b) => a.doneAt.localeCompare(b.doneAt));
+  const outstanding = sortTickets(shown.filter((t) => ACTIVE_STATES.has(t.state)));
   const open = s.attention.filter((a) => a.status === 'open' && a.type !== 'external_message');
-  const waiting = s.tickets.filter((t) => t.state === 'done' && !open.some((a) => a.ticketId === t.id));
+  const waiting = shown.filter((t) => t.state === 'done' && !open.some((a) => a.ticketId === t.id));
   const row = (t) => ({ id: t.id, title: t.title, where: locationLabel(t.location, s.areas), state: t.state, who: name(t.assignee), priority: t.priority, due: t.deadline || null, overdue: ACTIVE_STATES.has(t.state) && dueAt(t, s.policy) < new Date(now), recurring: !!t.recurring, safety: !!t.safety });
   const structured = {
     hotel: s.name, shiftName, from: new Date(from).toISOString(), to: new Date(to).toISOString(),

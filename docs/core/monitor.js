@@ -1,10 +1,10 @@
 // monitor.js: scheduled code, not a model. Runs every few minutes over the OPEN tickets only (never the chat):
 // overdue jobs, jobs nobody has, escalation to the manager, chat connections that dropped, and follow-up drafts.
 // It never completes, cancels or reassigns anything: silence is never completion.
-import { ACTIVE_STATES } from './tickets.js?v=21';
-import { isAutomatic } from './policy.js?v=21';
-import { locationLabel } from './locations.js?v=21';
-import { createDraft } from './outbox.js?v=21';
+import { ACTIVE_STATES } from './tickets.js?v=22';
+import { isAutomatic } from './policy.js?v=22';
+import { locationLabel } from './locations.js?v=22';
+import { createDraft } from './outbox.js?v=22';
 
 const iso = (d) => new Date(d).toISOString();
 const mins = (a, b) => (new Date(b) - new Date(a)) / 60000;

@@ -1,5 +1,5 @@
 // faults.js: repeat faults by room + category over 30 and 90 days.
-import { CATEGORY_LABELS } from './parse.js?v=21';
+import { CATEGORY_LABELS } from './parse.js?v=22';
 
 const DAY = 86400000;
 

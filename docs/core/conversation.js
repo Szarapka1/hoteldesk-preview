@@ -16,13 +16,13 @@
 //  - one hotel never sees another's data (a message for another hotel is refused)
 //
 // The functions change the state object they are given (plain JSON, so it can be stored anywhere). No I/O.
-import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=21';
-import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=21';
-import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=21';
-import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=21';
-import { repeatFaults } from './faults.js?v=21';
-import { parseDeadline } from './deadline.js?v=21';
-import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=21';
+import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=22';
+import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=22';
+import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=22';
+import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=22';
+import { repeatFaults } from './faults.js?v=22';
+import { parseDeadline } from './deadline.js?v=22';
+import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=22';
 
 export const NUDGE = 'nudge'; // the actor id for automatic changes
 export const CONTEXT_LIMIT = 30; // message ids remembered per chat
@@ -167,14 +167,14 @@ export function classify(text, { photo = false, voice = null } = {}) {
 // ------------------------------------------------------------------ which ticket is it about?
 const DAY = 86400000;
 function candidatesAt(s, loc, { includeDone = false, at }) {
-  return s.tickets.filter((t) => sameLocation(t.location, loc) && (isActive(t) || (includeDone && ['done', 'verified'].includes(t.state) && new Date(at) - new Date(t.doneAt || t.updatedAt) < 2 * DAY)));
+  return s.tickets.filter((t) => !t.archivedAt && sameLocation(t.location, loc) && (isActive(t) || (includeDone && ['done', 'verified'].includes(t.state) && new Date(at) - new Date(t.doneAt || t.updatedAt) < 2 * DAY)));
 }
 
 function resolveTarget(s, msg, { loc, parsed, intent, at, sender }) {
   const includeDone = intent === 'still_broken' || intent === 'done' || intent === 'photo';
   if (msg.replyTo) {
     const m = s.messages[msg.replyTo];
-    const t = m?.ticketIds?.map((id) => ticketById(s, id)).filter(Boolean).slice(-1)[0];
+    const t = m?.ticketIds?.map((id) => ticketById(s, id)).filter((x) => x && !x.archivedAt).slice(-1)[0]; // a removed job is never picked up again
     if (t) return { ticket: t, confidence: 0.95, how: 'reply' };
   }
   if (loc) {
@@ -652,6 +652,54 @@ export function cancelTicket(s, ticketId, { by, at = new Date(), note = 'cancell
   return next;
 }
 
+// Remove a ticket from every list, keeping its history (pack 22). Nothing is deleted: the ticket stays in the record
+// with archivedAt / archivedBy, its timeline gains a "removed" line, the activity log an entry under the person's
+// name, and the export still has it. A live job is cancelled first; open "needs checking" items about it are closed
+// and draft messages about it are not sent. A job waiting for approval must be approved or reopened first.
+// Only an owner or a manager may do it: the app checks the role, and the database refuses anyone else
+// (apply_changes, out/pack22-data.sql.txt).
+export function archiveTicket(s, ticketId, { by, at = new Date() } = {}) {
+  if (!by || by === NUDGE) throw new Error('only a person removes a ticket');
+  const t = ticketById(s, ticketId);
+  if (!t) throw new Error('that ticket is no longer in the record');
+  if (t.archivedAt) return t;
+  if (t.state === 'done') throw new Error('it is waiting for approval: approve it or reopen it first');
+  if (isActive(t)) cancelTicket(s, ticketId, { by, at, note: 'cancelled: removed by a manager' });
+  for (const a of s.attention) if (a.status === 'open' && a.ticketId === ticketId) close(s, a, by, at, 'ticket removed');
+  for (let i = 0; i < s.outbox.length; i++) if (s.outbox[i].ticketId === ticketId && s.outbox[i].state === 'draft') s.outbox[i] = rejectDraft(s.outbox[i], { by, at });
+  let next = putTicket(s, { ...ticketById(s, ticketId), archivedAt: iso(at), archivedBy: by });
+  next = addEvent(s, next, { at, type: 'removed', by, auto: false, note: 'Removed from lists; history kept' });
+  audit(s, { at, actor: by, action: 'ticket_removed', ticketId, detail: `${t.title}: removed from lists, history kept` });
+  return next;
+}
+
+// Remove a person from the team lists, keeping history (pack 22): they stop getting jobs (active false) and leave the
+// staff table, the pickers and the team list; their name stays on every past job and in the activity log. Someone
+// with open jobs is not removed: those jobs are reassigned first. restoreStaff puts them back (and they get jobs again).
+export function archiveStaff(s, staffId, { by, at = new Date() } = {}) {
+  if (!by || by === NUDGE) throw new Error('only a person removes someone from the team');
+  const i = s.staff.findIndex((x) => x.id === staffId);
+  if (i < 0) throw new Error('that person is no longer on the list');
+  const x = s.staff[i];
+  if (x.archivedAt) return x;
+  const open = openJobsOf(s, staffId);
+  if (open) throw new Error(`${x.name} has ${open} open job${open === 1 ? '' : 's'}: reassign ${open === 1 ? 'it' : 'them'} first`);
+  s.staff[i] = { ...x, active: false, archivedAt: iso(at), archivedBy: by };
+  audit(s, { at, actor: by, action: 'staff_removed', detail: `${x.name}: removed from the team lists, history kept` });
+  return s.staff[i];
+}
+export function restoreStaff(s, staffId, { by, at = new Date() } = {}) {
+  if (!by || by === NUDGE) throw new Error('only a person puts someone back');
+  const i = s.staff.findIndex((x) => x.id === staffId);
+  if (i < 0) throw new Error('that person is no longer on the list');
+  const x = s.staff[i];
+  if (!x.archivedAt) return x;
+  s.staff[i] = { ...x, active: true, archivedAt: null, archivedBy: null };
+  audit(s, { at, actor: by, action: 'staff_restored', detail: `${x.name}: back on the team lists` });
+  return s.staff[i];
+}
+export const openJobsOf = (s, staffId) => s.tickets.filter((t) => t.assignee === staffId && isActive(t)).length;
+
 // Correct what Nudge understood. Every field change is kept, before and after.
 const CORRECTABLE = ['title', 'priority', 'department', 'category', 'location', 'deadline', 'safety'];
 export function correct(s, ticketId, patch, { by, at = new Date() } = {}) {
@@ -775,7 +823,7 @@ export function relevantMessages(s, ticketId, limit = 20) {
 }
 
 export function locationHistory(s, loc) {
-  const all = s.tickets.filter((t) => sameLocation(t.location, loc)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const all = s.tickets.filter((t) => !t.archivedAt && sameLocation(t.location, loc)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return {
     open: all.filter(isActive),
     completed: all.filter((t) => ['done', 'verified'].includes(t.state)),

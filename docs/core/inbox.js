@@ -4,9 +4,9 @@
 //   -> monitor(now) -> apply_inbox (apply_changes + mark the rows processed, one transaction).
 // Runs in a manager's open app (js/data.js) and in the process-inbox Edge Function (supabase/functions), with the
 // same code. The I/O is passed in; nothing here talks to the network.
-import { ingest, NUDGE } from './conversation.js?v=21';
-import { monitor } from './monitor.js?v=21';
-import { fromServer, snapshot, diff, isStale } from './sync.js?v=21';
+import { ingest, NUDGE } from './conversation.js?v=22';
+import { monitor } from './monitor.js?v=22';
+import { fromServer, snapshot, diff, isStale } from './sync.js?v=22';
 
 export const REPORT_CHAT = 'report-link';
 const digitsOf = (x) => String(x || '').replace(/\D/g, '');
