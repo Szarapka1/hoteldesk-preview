@@ -1,7 +1,7 @@
 // deadline.js: "by 3pm", "before check-in", "in 2 hours", "tomorrow morning", "mañana", "avant 15h" -> a Date.
 // Rules only. Returns null when no deadline is said. Times are the hotel's local time: its own zone when one is
 // given (core/tz.js), otherwise the runtime's.
-import { wall, zoned } from './tz.js?v=19';
+import { wall, zoned } from './tz.js?v=20';
 
 const strip = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[''`]/g, ' ').replace(/-/g, ' ');
 

@@ -3,19 +3,20 @@
 // staff, rooms and areas through apply_changes (js/data.js); access through set_access; the WhatsApp Bridge through
 // bridge_create_pairing / network_bridges / bridge_control; the report link through my_report_link.
 // Supervisors and view-only people see only their account and help: settings are the owner's and managers'.
-import { icon } from './icons.js?v=19';
-import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=19';
-import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=19';
-import * as data from './data.js?v=19';
-import { clearAuth } from './session.js?v=19';
-import { rpc, select } from './hotel.js?v=19';
-import { qrSvg } from './qr.js?v=19';
-import { sameDay, shortDate, zoneLabel } from './time.js?v=19';
-import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=19';
-import { APP_ROLES, grant, revoke } from '../core/access.js?v=19';
-import { monitor } from '../core/monitor.js?v=19';
-import { connectionStatus } from '../core/channels.js?v=19';
-import { COMMON_AREAS } from '../core/locations.js?v=19';
+import { icon } from './icons.js?v=20';
+import { ctx, esc, $, ago, hhmm, me, managesHotel, signedInUser, actorName, avatar, toast, bridgeStatus, DEPARTMENTS, CATEGORY_LABELS, LANG_NAMES } from './shell.js?v=20';
+import { roomSummary, roomFloors, floorName, floorOf, floorIsDerived } from './rooms.js?v=20';
+import * as data from './data.js?v=20';
+import { clearAuth } from './session.js?v=20';
+import { rpc, select } from './hotel.js?v=20';
+import { qrSvg } from './qr.js?v=20';
+import { sameDay, shortDate, zoneLabel } from './time.js?v=20';
+import { AUTOMATION, isAutomatic, setAutomation } from '../core/policy.js?v=20';
+import { APP_ROLES, grant, revoke } from '../core/access.js?v=20';
+import { monitor } from '../core/monitor.js?v=20';
+import { connectionStatus } from '../core/channels.js?v=20';
+import { COMMON_AREAS } from '../core/locations.js?v=20';
+import { planSection, planCardRows, planClick, loadPlan } from './plan.js?v=20';
 
 const S = () => ctx.S;
 const ui = ctx.ui;
@@ -194,11 +195,9 @@ const PAGES = {
       <div class="chips" role="group" aria-label="Filter">${[['all', 'Everything'], ['auto', 'Nudge, automatic'], ['people', 'People']].map(([k, l]) => `<button type="button" class="chip ${f === k ? 'on' : ''}" data-sact="actf" data-f="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>
       ${list.length ? `<ul class="history act">${list.map((e) => { const t = e.ticketId ? s.tickets.find((x) => x.id === e.ticketId) : null; return `<li><span class="when">${sameDay(e.at) ? hhmm(e.at) : `${shortDate(e.at)} ${hhmm(e.at)}`}</span><div><b>${esc(e.action.replace(/_/g, ' '))}</b> · ${e.auto ? '<span class="badge auto">Nudge</span>' : esc(actorName(e.actor))}<br><small>${t ? `<button type="button" class="linkbtn" data-act="open-ticket" data-id="${t.id}">${esc(t.title)}</button>` : esc(e.detail)}</small></div></li>`; }).join('')}</ul>` : '<p class="muted">Nothing yet.</p>'}`;
   },
-  subscription: () => {
-    // No price is set and billing is not built: say exactly that, and nothing that looks like a bill.
-    const n = S().rooms.length || ctx.hotel?.rooms || 0;
-    return `<div class="card" data-plan><h3>Plan: free during the preview</h3><p style="margin:0 0 8px"><b>Price not set. Billing is not built yet.</b></p><p class="muted small" style="margin:0">Nothing is charged and no card is asked for.${n ? ` ${S().demo ? 'The demo hotel has' : 'Your hotel has'} ${n} room${n === 1 ? '' : 's'}.` : ''}</p></div>`;
-  },
+  // Plan and billing (js/plan.js): owners and managers of a real hotel; a labelled demo card in the demo; nothing
+  // for supervisors and view-only people. No price is written in the app: Stripe's own page shows it.
+  subscription: () => planSection(),
   support: () => `<div class="card"><p>Turndown is in preview. ${S().demo ? 'In the demo hotel the support line reads support@turndown.demo, a made-up address: nothing written there is read, because no domain has been chosen.' : 'There is no support address yet (no domain has been chosen).'}</p><ul class="plain"><li><a href="index.html">How Turndown works</a></li><li><a href="privacy.html">Privacy notice (draft)</a></li><li><a href="terms.html">Terms (draft)</a></li><li><a href="install.html">Bridge install steps</a></li></ul></div>`,
   account: () => {
     const u = signedInUser();
@@ -385,7 +384,8 @@ export async function settingsClick(e) {
   const now = new Date();
   try {
     switch (el.dataset.sact) {
-      case 'open': return ctx.openSettingsDrawer(el.dataset.k); // the drawer gets #settings/<card> as its own history entry
+      case 'open': if (el.dataset.k === 'billing') loadPlan({ force: true }); return ctx.openSettingsDrawer(el.dataset.k); // the drawer gets #settings/<card> as its own history entry
+      case 'plan-subscribe': case 'plan-manage': return planClick(el.dataset.sact);
       case 'save-name': {
         const v = $('#set-name').value.replace(/\s+/g, ' ').trim();
         if (!v) return toast('Write the hotel\'s name');
@@ -616,7 +616,7 @@ export function viewSettings() {
     card('chat', 'chat', 'Chat connection', 'The authorised WhatsApp chat for staff updates and reports.', [['Status', `<span class="pill ${tone(st)}" data-conn-status>${esc(st.label)}</span>`], ...(st.state === 'none' && !s.demo ? [['Next step', '<button type="button" class="linkbtn" data-sact="open" data-k="chat">Pair a Bridge</button>']] : []), ['Last received', esc(lastReceived(s))]]),
     card('rules', 'spark', 'Nudge rules', 'How Nudge understands, records and updates tickets.', [['Auto-create', onOff(isAutomatic(p, 'routine_tickets'))], ['Auto-match', onOff(isAutomatic(p, 'photo_matching') && isAutomatic(p, 'duplicates'))], ['Reminders', onOff(isAutomatic(p, 'overdue') && isAutomatic(p, 'followup_drafts'))], ['Approval required', `<span class="pill sage">${icon('lock')}On</span>`], ...(s.demo ? [['Pause', onOff((s.connections[0] || {}).status === 'paused')]] : [])]),
     card('safety', 'shield', 'Safety & audit', 'Access, permissions, activity log and data export.', [['Role-based access', `${s.users.length} ${s.users.length === 1 ? 'person' : 'people'}`], ['Audit log', `${s.audit.length} entries`], ['Export (CSV)', 'Ready']]),
-    card('billing', 'card', 'Billing & help', 'Plan, account and support.', [['Plan', s.demo ? 'Demo hotel, free' : 'Free during the preview'], ['Billing', '<span class="pill soon">Coming soon</span>'], ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : '<span class="pill soon">Coming soon</span>']], 'Manage'),
+    card('billing', 'card', 'Plan and billing', 'Your plan, receipts, payment details and help.', [...planCardRows(), ['Help centre', '<a href="index.html#how">How it works</a>'], ['Contact support', s.demo ? 'support@turndown.demo' : '<span class="pill soon">Coming soon</span>']], 'Open'),
   ];
   const mail = `mailto:?subject=${encodeURIComponent(`Join the ${s.name} staff chat`)}&body=${encodeURIComponent(`Hello,\n\nPlease join our staff chat for job updates, photos and new issues${s.inviteLink ? `:\n${s.inviteLink}` : '.'}\n${link ? `\nIf WhatsApp is not working, you can report a problem here without logging in:\n${link}\n` : ''}`)}`;
   const qr = link ? qrSvg(link) : '';
@@ -659,11 +659,16 @@ const DRAWERS = {
   }],
   rules: ['Nudge rules', () => PAGES.automation() + '<h2 style="margin-top:22px">Sign-off rules</h2>' + PAGES.signoff() + '<h2 style="margin-top:22px">When Nudge asks you</h2>' + PAGES.approvals()],
   safety: ['Safety & audit', () => `<div class="card flat"><div class="spread"><div><b>Export (CSV)</b><br><small class="muted">Every ticket ${S().demo ? 'in this demo' : 'in the board\'s record'}, downloaded on this device.</small></div><button class="btn small" data-sact="export-csv">${icon('download')} Export</button></div></div>` + '<h2 style="margin-top:18px">Who can see this hotel</h2>' + PAGES.permissions() + '<h2 style="margin-top:22px">Activity log</h2>' + PAGES.activity()],
-  billing: ['Billing & help', () => PAGES.subscription() + '<h2 style="margin-top:18px">Help</h2>' + PAGES.support() + `<h2 style="margin-top:18px">${S().demo ? 'Account and demo' : 'Account'}</h2>` + PAGES.account()],
+  // Owners and managers (and the demo): Plan and billing first. Supervisors and view-only people: account and help.
+  billing: [() => (real() && !managesHotel() ? 'Account & help' : 'Plan and billing'), () => {
+    const plan = real() && !managesHotel() ? '' : PAGES.subscription() + '<h2 style="margin-top:18px">Help</h2>';
+    return plan + PAGES.support() + `<h2 style="margin-top:18px">${S().demo ? 'Account and demo' : 'Account'}</h2>` + PAGES.account();
+  }],
 };
 export function settingsDrawer(key) {
   const d = DRAWERS[key];
   if (!d) return '';
-  if (real() && !managesHotel() && key !== 'billing') return `<p class="eyebrow">Settings</p><h1 style="font-size:1.5rem">${esc(d[0])}</h1><p class="muted">Only the hotel's owner or a manager can see and change this.</p>`;
-  return `<p class="eyebrow">Settings</p><h1 style="font-size:1.5rem">${esc(d[0])}</h1><div class="drawer-body" data-drawer="${key}">${d[1]()}</div>`;
+  const title = typeof d[0] === 'function' ? d[0]() : d[0];
+  if (real() && !managesHotel() && key !== 'billing') return `<p class="eyebrow">Settings</p><h1 style="font-size:1.5rem">${esc(title)}</h1><p class="muted">Only the hotel's owner or a manager can see and change this.</p>`;
+  return `<p class="eyebrow">Settings</p><h1 style="font-size:1.5rem">${esc(title)}</h1><div class="drawer-body" data-drawer="${key}">${d[1]()}</div>`;
 }

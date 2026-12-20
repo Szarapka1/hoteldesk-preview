@@ -3,32 +3,33 @@
 // Signed out it runs the clearly labelled DEMO hotel kept in this browser (on the demo clock). Signed in it runs the
 // person's own hotel from its database (js/data.js), on the real clock in the hotel's time zone, with what their role
 // allows (core/access.js).
-import * as data from './data.js?v=19';
-import { icon, logoMark } from './icons.js?v=19';
+import * as data from './data.js?v=20';
+import { icon, logoMark } from './icons.js?v=20';
 import {
   ctx, esc, $, ago, hhmm, dayTime, me, may, mayWork, managesHotel, isPerson, signedInUser, where, actorName, avatar, toast, openSheet, closeSheet, sheetBody,
   thumb, photoOf, hydratePhotos, emptyState, PRIORITY_LABEL, HK_LABEL, LANG_NAMES, DEPARTMENTS,
   isWide, first, ticketNo, taskOf, ACTIVE, waitingItems, checkingItems, awaitingSignoff, isWaiting, statusPill, lastUpdate, bridgeStatus, bridgeSends,
   isHeld, WAIT_WORDS,
-} from './shell.js?v=19';
-import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=19';
-import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=19';
-import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=19';
+} from './shell.js?v=20';
+import { setZone, todayStart, wallNow, atWall, ymdOf, dateWords, shortDate, toLocalInput, fromLocalInput, dueWords } from './time.js?v=20';
+import { roomFloors, floorName, roomSummary, floorOf, floorIsDerived } from './rooms.js?v=20';
+import { viewSettings, settingsDrawer, settingsClick, settingsChange, SETTINGS_KEYS } from './settings.js?v=20';
+import { loadPlan, planBanner, planReturn } from './plan.js?v=20';
 import {
   ingest, classify, signOff, reopen, correct, cancelTicket, managerAssign, managerComplete, resolveAttention,
   setWaiting, endWaiting, WAIT_REASONS, locationHistory, openAttention, ticketById,
-} from '../core/conversation.js?v=19';
-import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=19';
-import { draftFromManager, confirmDraft } from '../core/create.js?v=19';
-import { prepareHandover } from '../core/handover.js?v=19';
-import { handSendLinks } from '../core/channels.js?v=19';
-import { createDraft, approve } from '../core/outbox.js?v=19';
-import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=19';
-import { locationLabel, extractLocation } from '../core/locations.js?v=19';
-import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=19';
-import { authStorage } from './session.js?v=19';
-import { readPhoto, photoBlob } from './photo.js?v=19';
-import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=19';
+} from '../core/conversation.js?v=20';
+import { monitor, isOverdue, dueAt } from '../core/monitor.js?v=20';
+import { draftFromManager, confirmDraft } from '../core/create.js?v=20';
+import { prepareHandover } from '../core/handover.js?v=20';
+import { handSendLinks } from '../core/channels.js?v=20';
+import { createDraft, approve } from '../core/outbox.js?v=20';
+import { parseChatExport, readList, readEmail } from '../core/ingest.js?v=20';
+import { locationLabel, extractLocation } from '../core/locations.js?v=20';
+import { sampleChat, SAMPLE_LIST, SAMPLE_EMAIL, SAMPLE_CALL } from './samples.js?v=20';
+import { authStorage } from './session.js?v=20';
+import { readPhoto, photoBlob } from './photo.js?v=20';
+import { readSession, myHotel, createHotel, mountFirstRun, mountNotice, unmountNotice, clearSession, errorWords, loadConfig, rpc, select, uploadPhoto } from './hotel.js?v=20';
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -164,7 +165,7 @@ function viewBoard() {
   const tab = (k, l, n) => `<button type="button" class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}" aria-pressed="${ui.tab === k}">${l}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
   return `
   <div class="page-h"><div><h1>Live board</h1><p id="board-sub">${open.length} open · ${waiting} waiting for approval${held ? ` · ${held} marked waiting` : ''}</p></div></div>
-  ${bridgeWarning()}
+  ${bridgeWarning()}${planBanner()}
   ${conn.map((a) => `<div class="note warn" role="alert">${icon('alert')} <b>${esc(a.title)}</b><br><small>${esc(a.detail)}</small> <button class="linkbtn" data-act="set-open" data-k="chat">Check the chat connection</button></div>`).join('')}
   <section class="nudge-strip" aria-label="What Nudge did">
     <span class="who"><span class="nudge-mark">${icon('spark')}</span>Nudge</span>
@@ -201,7 +202,7 @@ function emptyBoard() {
     more.push(`<li><b>Connect the staff WhatsApp chat</b> in <a href="#settings/chat">Settings, Chat connection</a> (a Bridge, paired with a one-time code).</li>`);
   }
   return `<div class="page-h"><div><h1>Live board</h1><p id="board-sub">0 open · 0 waiting for approval</p></div></div>
-    ${bridgeWarning()}
+    ${bridgeWarning()}${planBanner()}
     <div class="card empty-start" style="max-width:720px"><h2 style="margin-top:0">No jobs yet</h2>
       <p style="margin:0">${esc(s.name)}'s board is empty: nothing has been reported in the connected chat or the report link, and nobody has created a job.</p>
       ${next || '<p class="muted">You have view-only access: jobs appear here as soon as they are reported.</p>'}
@@ -1105,6 +1106,8 @@ function onRoute() {
   if (r.page !== lastPage) window.scrollTo(0, 0); // a drawer closing back to its page keeps the place
   lastPage = r.page;
   if (r.needs) { history.replaceState(null, '', '#board'); openNeeds(null); }
+  // Back from Stripe Checkout: #settings/billing?checkout=done|cancelled (js/plan.js reads the plan again).
+  if (r.page === 'settings' && r.q.get('checkout')) planReturn(r.q.get('checkout'));
   // A deep link to a drawer: the page underneath, then the drawer with its own entry, so Back or Close leaves #settings.
   if (r.page === 'settings' && r.sub && SETTINGS_KEYS.includes(r.sub)) { history.replaceState(null, '', '#settings'); ctx.openSettingsDrawer(r.sub); }
 }
@@ -1127,7 +1130,7 @@ data.subscribe((s) => { ctx.S = s; render(); });
 let demoChecks = null;
 function startDemo() {
   data.useDemo();
-  ctx.hotel = null; ctx.bridges = null; ctx.queued = null;
+  ctx.hotel = null; ctx.bridges = null; ctx.queued = null; ctx.plan = null;
   setZone(null);
   ctx.S = data.load();
   monitor(ctx.S, new Date());
@@ -1227,6 +1230,7 @@ async function openHotel(h) {
     applyHotel();
     onRoute();
     refreshBridges();
+    loadPlan({ force: true }); // owners and managers only (js/plan.js); the board never waits for it
   } catch (e) { failed(e, () => openHotel(h)); }
 }
 async function openSignedIn() {

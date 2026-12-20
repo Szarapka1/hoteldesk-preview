@@ -1,10 +1,10 @@
 // handover.js: write the shift handover from the day's tickets.
 // Returns { structured, text }. Plain text is ready to paste or send (as a draft).
-import { CATEGORY_LABELS } from './parse.js?v=19';
-import { ACTIVE_STATES, sortTickets } from './tickets.js?v=19';
-import { repeatFaults } from './faults.js?v=19';
-import { locationLabel } from './locations.js?v=19';
-import { dueAt } from './monitor.js?v=19';
+import { CATEGORY_LABELS } from './parse.js?v=20';
+import { ACTIVE_STATES, sortTickets } from './tickets.js?v=20';
+import { repeatFaults } from './faults.js?v=20';
+import { locationLabel } from './locations.js?v=20';
+import { dueAt } from './monitor.js?v=20';
 
 function hhmm(d) {
   const x = new Date(d);

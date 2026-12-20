@@ -16,13 +16,13 @@
 //  - one hotel never sees another's data (a message for another hotel is refused)
 //
 // The functions change the state object they are given (plain JSON, so it can be stored anywhere). No I/O.
-import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=19';
-import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=19';
-import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=19';
-import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=19';
-import { repeatFaults } from './faults.js?v=19';
-import { parseDeadline } from './deadline.js?v=19';
-import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=19';
+import { parseMessage, normalise, CATEGORY_LABELS, MAINTENANCE_CATEGORIES } from './parse.js?v=20';
+import { createTicket, transition, ACTIVE_STATES, onShift } from './tickets.js?v=20';
+import { COMMON_AREAS, extractLocation, locationLabel, sameLocation, departmentFor, DEPARTMENTS } from './locations.js?v=20';
+import { defaultPolicy, isAutomatic, isSafetyCritical, signoffRoute } from './policy.js?v=20';
+import { repeatFaults } from './faults.js?v=20';
+import { parseDeadline } from './deadline.js?v=20';
+import { createDraft, approve as approveDraft, reject as rejectDraft, editDraft } from './outbox.js?v=20';
 
 export const NUDGE = 'nudge'; // the actor id for automatic changes
 export const CONTEXT_LIMIT = 30; // message ids remembered per chat

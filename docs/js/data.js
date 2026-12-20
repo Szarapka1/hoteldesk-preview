@@ -8,10 +8,10 @@
 //   A light poll (every 20 s while the page is visible) reloads when hotel_state.rev moves, and, for an owner or
 //   manager, reads the WhatsApp / report-link inbox into the record with the same code as the process-inbox Edge
 //   Function (core/inbox.js).
-import * as demo from './store.js?v=19';
-import { rpc, select, signedPhotoUrl } from './hotel.js?v=19';
-import { fromServer, snapshot, diff, isStale } from '../core/sync.js?v=19';
-import { processHotel } from '../core/inbox.js?v=19';
+import * as demo from './store.js?v=20';
+import { rpc, select, signedPhotoUrl } from './hotel.js?v=20';
+import { fromServer, snapshot, diff, isStale } from '../core/sync.js?v=20';
+import { processHotel } from '../core/inbox.js?v=20';
 
 const subs = new Set();
 const emit = (s) => { for (const fn of subs) fn(s); };

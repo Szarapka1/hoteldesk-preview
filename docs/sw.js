@@ -1,6 +1,6 @@
 // Service worker: receives what the phone's Share sheet sends to Turndown, and nothing else.
 // It makes no network calls, caches no pages and sends nothing anywhere.
-const SHARE = 'turndown-share-v19'; // pack 19 (the app's files are loaded with ?v=19)
+const SHARE = 'turndown-share-v20'; // pack 20 (the app's files are loaded with ?v=20)
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (event) => {

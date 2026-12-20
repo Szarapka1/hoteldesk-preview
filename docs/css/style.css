@@ -714,3 +714,11 @@ table.simple td:first-child { white-space: nowrap; }
 .empty-start .next { margin: 14px 0 4px; }
 .empty-start .later { margin-top: 16px; }
 .empty-start .later summary { cursor: pointer; font-weight: 600; color: var(--ink-2); min-height: 28px; }
+
+/* v20: Settings > Plan and billing (js/plan.js) and the calm past-due note on the board */
+.plan-note .i { width: 16px; height: 16px; vertical-align: -3px; }
+.plan-card .row .btn { flex: 0 1 auto; }
+.receipts { margin: 0; }
+.receipts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.receipts li:last-child { border-bottom: 0; }
+.receipts li b { margin-left: auto; }
